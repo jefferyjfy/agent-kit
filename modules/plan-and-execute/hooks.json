@@ -1,0 +1,36 @@
+{
+  "plan-and-execute-hard-pipeline": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command|invoke_subagent|call_mcp_tool|run_workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/pipeline_guard.mjs pre",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool|update_steps|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/pipeline_guard.mjs post",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/pipeline_guard.mjs stop",
+        "timeout": 8
+      }
+    ]
+  }
+}

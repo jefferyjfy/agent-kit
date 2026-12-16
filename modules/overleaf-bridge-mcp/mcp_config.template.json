@@ -1,0 +1,10 @@
+{
+    "mcpServers":  {
+                       "overleaf-bridge":  {
+                                               "args":  [
+                                                            "{{MODULE_DIR_JSON}}/server/index.mjs"
+                                                        ],
+                                               "command":  "node"
+                                           }
+                   }
+}

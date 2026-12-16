@@ -1,0 +1,9 @@
+{
+  "name": "@jefferyjfy/chrome-zero-popup",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-popup Chrome Extension MCP launcher backed by local OS vault.",
+  "dependencies": {
+    "@playwright/mcp": "latest"
+  }
+}

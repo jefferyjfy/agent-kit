@@ -1,0 +1,6 @@
+{
+  "name": "agent_cockpit",
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Live Todo Box and Sub-Agent Conversation Sidebar for Antigravity"
+}

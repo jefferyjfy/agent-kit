@@ -1,0 +1,27 @@
+{
+  "name": "@jefferyjfy/agent-kit",
+  "version": "1.0.0",
+  "description": "Cross-harness one-click AI Agent toolkit (MCP servers, Skills, Rules, Hooks, and Zero-Leak Vaults) for Antigravity, ChatGPT Codex, Pi, Claude Code, and Cursor.",
+  "type": "module",
+  "license": "MIT",
+  "author": "jefferyjfy",
+  "homepage": "https://github.com/jefferyjfy/agent-kit",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jefferyjfy/agent-kit.git"
+  },
+  "bin": {
+    "agent-kit": "./install.mjs"
+  },
+  "scripts": {
+    "install-kit": "node install.mjs",
+    "audit": "node scripts/sanitize_audit.mjs --all",
+    "audit:staged": "node scripts/sanitize_audit.mjs --staged",
+    "sync": "node scripts/sync.mjs",
+    "scaffold": "node scripts/scaffold.mjs",
+    "test": "node scripts/test_e2e.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

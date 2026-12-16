@@ -1,0 +1,11 @@
+{
+  "name": "codex-collab",
+  "displayName": "Codex Real-Time Collaboration",
+  "version": "2.0.0",
+  "description": "Real-time multi-turn collaboration between Antigravity and local OpenAI Codex CLI via MCP, supporting JSON Schema structured outputs, blind-first cross-model review, and Crew arbitration.",
+  "suggestedPrompts": [
+    "Validate our interface contract with Codex before launching parallel crew-builders",
+    "Run a blind-first Codex code review with structured JSON findings on my uncommitted diff",
+    "Arbitrate this architectural trade-off between Antigravity and Codex using concrete code evidence"
+  ]
+}

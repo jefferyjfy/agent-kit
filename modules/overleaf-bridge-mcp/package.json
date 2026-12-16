@@ -1,0 +1,33 @@
+{
+  "name": "overleaf-bridge-mcp",
+  "version": "1.0.0",
+  "description": "Zero-dependency local MCP server bridging AI coding assistants to signed-in Overleaf browser tabs via a Chrome extension over authenticated localhost WebSocket.",
+  "type": "module",
+  "main": "server/index.mjs",
+  "bin": {
+    "overleaf-bridge-mcp": "server/index.mjs",
+    "overleaf-bridge-setup": "bin/setup.mjs"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "setup": "node bin/setup.mjs --print-config",
+    "token": "node bin/setup.mjs --print-token",
+    "rotate-token": "node bin/setup.mjs --rotate-token",
+    "test": "node --test tests/server.test.mjs tests/extension.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "overleaf",
+    "latex",
+    "chrome-extension",
+    "websocket",
+    "ai-assistant"
+  ],
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {}
+}

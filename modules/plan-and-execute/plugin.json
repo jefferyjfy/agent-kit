@@ -1,0 +1,12 @@
+{
+  "name": "plan-and-execute",
+  "displayName": "Plan & Execute (Live Todo Box + Sub-Agent Sidebar)",
+  "version": "2.0.0",
+  "description": "Renders a real Claude-style live-updating Todo Box (MCP App with real-time strikethrough completion) inline in chat, plus a live Sidebar cockpit for clicking into every Sub-Agent's conversation window and watching inter-agent communication evolve.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "拆解任务并用实时划掉的 Todo 框一步步执行",
+    "拉起多个子 Agent 协作完成任务，并在侧边栏打开子对话看板",
+    "先出审批方案，通过后在 Todo 框里逐项划掉执行"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "overleaf-bridge-mcp",
+  "displayName": "Overleaf Bridge MCP",
+  "version": "1.0.0",
+  "description": "Zero-dependency local MCP server and Chrome MV3 extension that bridge AI coding assistants directly to your signed-in Overleaf browser tabs over an authenticated localhost WebSocket — no cookies or passwords extracted.",
+  "license": "MIT",
+  "repository": "https://github.com/jefferyjfy/overleaf-bridge-mcp",
+  "keywords": [
+    "overleaf",
+    "latex",
+    "mcp",
+    "chrome-extension",
+    "codemirror",
+    "ai-assistant"
+  ],
+  "suggestedPrompts": [
+    "Check my Overleaf Bridge pairing status and list all open Overleaf project tabs",
+    "Read the active Overleaf .tex file, apply targeted LaTeX edits, recompile, and verify there are zero errors",
+    "Inspect Overleaf compile logs and fix the LaTeX error in my active project"
+  ]
+}

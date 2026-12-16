@@ -1,0 +1,11 @@
+{
+  "name": "subagent-orchestrator",
+  "displayName": "Subagent Crew Orchestrator",
+  "version": "2.0.0",
+  "description": "CrewAI-inspired multi-subagent orchestration: persistent specialist subagents (crew-scout, crew-builder, crew-verifier, crew-critic), structured Task/Guardrail contracts, and reusable run_workflow Flow templates.",
+  "suggestedPrompts": [
+    "Assemble a parallel crew-scout team to map this codebase's architecture and dependencies",
+    "Use a build-and-verify Crew flow to implement these modules in parallel with guardrail checks",
+    "Run crew-verifier and an adversarial review on my changes before merging"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "multi-platform-scout",
+  "displayName": "Multi-Platform Search Scout",
+  "version": "1.0.0",
+  "author": "jefferyjfy",
+  "description": "多平台定向搜索路由插件：在进行面经搜集、他人简历调研、技术方案选型或开源情报检索时，自动将检索扇出到牛客、知乎、GitHub、一亩三分地、掘金、LeetCode、小红书/B站索引及 Reddit/HN 等目标平台并结构化归档。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "多平台搜索 AI Agent 与大模型工程实习的最新大厂面经并整理高频考点",
+    "跨 GitHub、个人主页与技术社区搜集优秀的 AI Agent / RAG 方向求职简历参考",
+    "按多平台矩阵调研 LangGraph 与主流 Agent 框架的生产落地踩坑经验"
+  ]
+}

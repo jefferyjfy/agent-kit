@@ -1,0 +1,6 @@
+{
+  "name": "chrome-zero-popup",
+  "version": "1.0.0",
+  "description": "Zero-popup desktop Google Chrome bridge powered by official Chrome Web Store Playwright Extension and local ACL-locked secret vault. Survives daily PC shutdowns & reboots without manual remote-debugging approvals.",
+  "author": "jefferyjfy"
+}

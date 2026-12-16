@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>模型用量 &amp; 三模型看板</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="cockpit">
+    <header class="topbar">
+      <div class="topbar-title">
+        <span class="live-dot" id="live-dot"></span>
+        <span>三模型看板 · 实时任务 &amp; 子 Agent 监控</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-back-main" class="btn-ghost hidden" type="button" title="切回主 Agent 对话窗口">↩ 回主对话</button>
+      </div>
+    </header>
+
+    <!-- 0. 三家实时额度胶囊条 (点击跳转『模型与额度』) -->
+    <section class="usage-strip" id="usage-strip" aria-label="三家实时额度">
+      <button type="button" class="cap cap-gemini" id="cap-gemini" data-goto-tab="models" title="Gemini 4 实时额度 · 点击查看详情">
+        <span class="cap-row"><span class="cap-name">✦ Gemini 4</span><span class="cap-val" id="cap-gemini-val">--</span></span>
+        <span class="cap-bar"><span class="cap-bar-fill" id="cap-gemini-bar" style="width:0%"></span></span>
+      </button>
+      <button type="button" class="cap cap-claude" id="cap-claude" data-goto-tab="models" title="Claude 5.5 实时额度 · 点击查看详情">
+        <span class="cap-row"><span class="cap-name">◆ Claude 5.5</span><span class="cap-val" id="cap-claude-val">--</span></span>
+        <span class="cap-bar"><span class="cap-bar-fill" id="cap-claude-bar" style="width:0%"></span></span>
+      </button>
+      <button type="button" class="cap cap-codex" id="cap-codex" data-goto-tab="models" title="Codex Plus 5h / 7d 实时额度 · 点击查看详情">
+        <span class="cap-row"><span class="cap-name">◈ Codex Plus</span><span class="cap-val" id="cap-codex-val">--</span></span>
+        <span class="cap-bar"><span class="cap-bar-fill" id="cap-codex-bar" style="width:0%"></span></span>
+      </button>
+    </section>
+
+    <!-- 1. 真正的实时划掉式 Todo 框 -->
+    <section class="panel-section">
+      <div id="todo-container"></div>
+    </section>
+
+    <!-- 2. 子对话 / 模型与额度 / 派活演变 三标签页 -->
+    <section class="panel-section grow-section">
+      <div class="sub-tabs">
+        <button type="button" class="sub-tab active" data-tab="agents">
+          子对话窗口 <span id="agents-count" class="count-pill">0</span>
+        </button>
+        <button type="button" class="sub-tab" data-tab="models">
+          模型与额度 <span class="sub-tab-en">(Models &amp; Usage)</span>
+        </button>
+        <button type="button" class="sub-tab" data-tab="feed">
+          派活与交流演变 <span id="feed-count" class="count-pill">0</span>
+        </button>
+      </div>
+
+      <div id="view-agents" class="tab-view active"></div>
+      <div id="view-models" class="tab-view"></div>
+      <div id="view-feed" class="tab-view"></div>
+    </section>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

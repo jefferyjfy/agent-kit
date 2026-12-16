@@ -1,0 +1,10 @@
+{
+    "mcpServers":  {
+                       "todo":  {
+                                    "args":  [
+                                                 "{{MODULE_DIR_JSON}}/bin/todo_mcp_server.mjs"
+                                             ],
+                                    "command":  "node"
+                                }
+                   }
+}

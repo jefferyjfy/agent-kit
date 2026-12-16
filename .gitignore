@@ -1,0 +1,35 @@
+# Dependencies & caches
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+Thumbs.db
+
+# Local secrets & vaults (NEVER commit)
+.secrets/
+.agent-vault/
+*.env
+.env.*
+!.env.example
+*token*
+!modules/overleaf-bridge-mcp/server/token_store.mjs
+*secret*
+auth.json
+auth.json.*
+
+# Runtime state & telemetry (NEVER commit)
+.state/
+sessions.json
+usage_snapshot.json
+subagent_pool.json
+hud_heartbeat.txt
+*.sqlite
+*.sqlite-*
+*.log
+*.bak
+*.backup*
+
+# Local temp test sandboxes
+.tmp-test-home/
+tmp/

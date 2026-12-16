@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "name": "agent-kit",
+  "owner": "jefferyjfy",
+  "repository": "https://github.com/jefferyjfy/agent-kit",
+  "description": "Golden Hybrid cross-harness AI Agent toolkit: zero-secret, zero-hardcode MCP servers, Skills, Rules, and PreToolUse Guards.",
+  "harnesses": [
+    "antigravity",
+    "codex",
+    "pi",
+    "claude",
+    "cursor"
+  ],
+  "marketplacePlugins": [
+    {
+      "id": "antigravity-plugins-official/plugin/gdocs",
+      "name": "Google Docs",
+      "note": "Official Google Workspace OAuth plugin (sign in once in Plugins Manager)"
+    },
+    {
+      "id": "antigravity-plugins-official/plugin/gdrive",
+      "name": "Google Drive",
+      "note": "Official Google Drive OAuth plugin"
+    },
+    {
+      "id": "antigravity-plugins-official/plugin/gmail",
+      "name": "Gmail",
+      "note": "Official Gmail OAuth plugin"
+    }
+  ],
+  "modules": [
+    {
+      "id": "chrome-zero-popup",
+      "name": "Chrome Zero-Popup Extension Bridge",
+      "category": "hybrid",
+      "description": "Zero-popup desktop Google Chrome control via official Chrome Web Store Playwright Extension + local ACL-locked secret vault. Survives daily PC shutdowns & reboots with zero manual approvals.",
+      "targets": ["antigravity", "codex", "pi", "claude", "cursor"],
+      "antigravityPlugin": true,
+      "antigravityGlobalMcp": true,
+      "npmInstall": true,
+      "mcpServers": {
+        "playwright-chrome": {
+          "command": "node",
+          "args": [
+            "{{MODULE_DIR}}/launcher.cjs",
+            "--extension",
+            "--background",
+            "--session-name",
+            "Antigravity",
+            "--resume-session",
+            "--profile-dir-name",
+            "Default"
+          ]
+        }
+      },
+      "skills": ["skills/chrome-zero-popup"],
+      "rules": ["rules/AGENTS.md"],
+      "needsVault": [
+        {
+          "id": "playwright_extension_token",
+          "envVar": "PLAYWRIGHT_MCP_EXTENSION_TOKEN",
+          "extensionUrl": "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm",
+          "bindScriptWin": "bind_vault.ps1",
+          "bindScriptCli": "bind_vault.mjs"
+        }
+      ]
+    },
+    {
+      "id": "overleaf-bridge-mcp",
+      "name": "Overleaf Bridge MCP",
+      "category": "hybrid",
+      "upstreamRepo": "https://github.com/jefferyjfy/overleaf-bridge-mcp",
+      "description": "Read, diff-edit, recompile, and inspect logs in your signed-in Overleaf browser tabs via local MV3 extension + WebSocket MCP bridge.",
+      "targets": ["antigravity", "codex", "pi", "claude", "cursor"],
+      "antigravityPlugin": true,
+      "npmInstall": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "overleaf-bridge-mcp" },
+      "templates": [
+        { "from": "mcp_config.template.json", "to": "mcp_config.json" }
+      ],
+      "mcpServers": {
+        "overleaf-bridge": {
+          "command": "node",
+          "args": ["{{MODULE_DIR}}/server/index.mjs"]
+        }
+      },
+      "skills": ["skills/overleaf-bridge"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
+      "id": "codex-collab",
+      "name": "Codex Plus Triple-Lock Bridge",
+      "category": "hybrid",
+      "upstreamRepo": "https://github.com/jefferyjfy/codex-guard-mcp",
+      "description": "Real-time collaboration with local OpenAI Codex CLI enforcing Triple-Lock zero-API-billing & 98% subscription circuit breaker.",
+      "targets": ["antigravity", "claude", "pi", "cursor"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "codex-collab" },
+      "templates": [
+        { "from": "mcp_config.template.json", "to": "mcp_config.json" }
+      ],
+      "mcpServers": {
+        "codex-collab-bridge": {
+          "command": "node",
+          "args": ["{{MODULE_DIR}}/server/codex-mcp-server.mjs"]
+        }
+      },
+      "skills": ["skills/codex-collaboration"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
+      "id": "plan-and-execute",
+      "name": "Plan & Execute v3.0 (Todo HUD, Models Usage & Tri-Model Cockpit)",
+      "category": "plugin",
+      "description": "Top-right live strikethrough Todo HUD, Models & Usage MCP App dashboard, Tri-Model Quota aggregator, PreToolUse pipeline gates, and isolated sub-agent slot pool.",
+      "targets": ["antigravity", "codex", "pi", "claude"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "plan-and-execute" },
+      "templates": [
+        { "from": "mcp_config.template.json", "to": "mcp_config.json" }
+      ],
+      "mcpServers": {
+        "plan-and-execute_todo": {
+          "command": "node",
+          "args": ["{{MODULE_DIR}}/bin/todo_mcp_server.mjs"]
+        }
+      },
+      "skills": ["skills/plan-and-execute"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
+      "id": "subagent-orchestrator",
+      "name": "Tri-Model Subagent Orchestrator",
+      "category": "plugin",
+      "description": "Specialist crew roles (crew-scout, crew-builder, crew-verifier, crew-critic) and Python workflow templates for Tri-Model Orchestra.",
+      "targets": ["antigravity", "codex", "pi", "claude"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "subagent-orchestrator" },
+      "skills": ["skills/subagent-orchestration"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
+      "id": "invariant-guard",
+      "name": "Invariant Guard (PreToolUse Regression Blocker)",
+      "category": "plugin",
+      "upstreamRepo": "https://github.com/jefferyjfy/invariant-guard",
+      "description": "Deterministic PreToolUse hook that simulates edits in memory and hard-blocks regressions against locked user invariants.",
+      "targets": ["antigravity", "claude"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "invariant-guard" },
+      "templates": [
+        { "from": "INVARIANTS.template.json", "to": "INVARIANTS.json" }
+      ],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
+      "id": "explain-like-a-human",
+      "name": "Explain Like a Human (6-Pillar Teaching Protocol)",
+      "category": "skill",
+      "upstreamRepo": "https://github.com/jefferyjfy/explain-like-a-human",
+      "description": "6 cognitive teaching pillars: human-first intuition before jargon, Mermaid/ASCII visual dual-coding, non-binary comparison, explicit decision matrix, runnable annotated code, and causal depth.",
+      "targets": ["antigravity", "codex", "pi", "claude", "cursor"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "explain-like-a-human" },
+      "skills": ["skills/explain-like-a-human"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
+      "id": "multi-platform-scout",
+      "name": "Multi-Platform Search Router",
+      "category": "skill",
+      "description": "Partitions searches across curated technical, academic, and community ecosystems instead of generic single-query web searches.",
+      "targets": ["antigravity", "codex", "pi", "claude", "cursor"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "multi-platform-scout" },
+      "skills": ["skills/multi-platform-search"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
+      "id": "research-protocol",
+      "name": "Global Research & Proof-First Protocol",
+      "category": "rules",
+      "description": "Rigorous research, literature verification, positive construction, empirical validation, and milestone reporting protocol for Codex / Pi / Claude / Antigravity.",
+      "targets": ["codex", "pi", "claude", "antigravity"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "file", "source": "~/.codex/AGENTS.md", "dest": "rules/AGENTS.md" },
+      "rules": ["rules/AGENTS.md"]
+    }
+  ]
+}

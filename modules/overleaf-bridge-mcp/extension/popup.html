@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Overleaf Bridge MCP</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #131720;
+      --surface-2: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #238636;
+      --accent-hover: #2ea043;
+      --danger: #da3633;
+      --danger-bg: rgba(218, 54, 51, 0.14);
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --gray: #6e7681;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 340px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 14px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .logo {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #16a34a 0%, #0ea5e9 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 12px;
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .title-group {
+      min-width: 0;
+    }
+
+    .title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: 0.01em;
+    }
+
+    .subtitle {
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--gray);
+    }
+
+    .dot.connected { background: var(--green); box-shadow: 0 0 6px rgba(34, 197, 94, 0.55); }
+    .dot.unpaired { background: var(--amber); }
+    .dot.auth_failed { background: var(--red); }
+    .dot.connecting { background: #38bdf8; }
+    .dot.disconnected { background: var(--gray); }
+
+    .alert {
+      display: none;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--danger-bg);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      font-size: 11px;
+    }
+
+    .alert.visible {
+      display: block;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 11px;
+      margin-bottom: 10px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .card-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .port-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+      color: #79c0ff;
+      background: rgba(56, 139, 253, 0.12);
+      border: 1px solid rgba(56, 139, 253, 0.25);
+      border-radius: 4px;
+      padding: 1px 6px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .token-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      padding: 6px 8px;
+      outline: none;
+    }
+
+    .token-input:focus {
+      border-color: #58a6ff;
+      box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.18);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 6px 10px;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: #21262d;
+      border-color: #8b949e;
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-icon {
+      padding: 6px 8px;
+      font-size: 11px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .btn-primary {
+      width: 100%;
+      background: var(--accent);
+      border-color: rgba(240, 246, 252, 0.12);
+      color: #ffffff;
+      font-weight: 600;
+      padding: 7px 10px;
+      margin-bottom: 6px;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: rgba(240, 246, 252, 0.22);
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .btn-danger {
+      color: #fca5a5;
+      border-color: rgba(218, 54, 51, 0.35);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(218, 54, 51, 0.18);
+      border-color: rgba(239, 68, 68, 0.6);
+    }
+
+    .hint {
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .hint code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+      color: #c9d1d9;
+      background: rgba(110, 118, 129, 0.2);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    .tabs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    .tab-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      width: 100%;
+    }
+
+    .tab-item:hover {
+      border-color: #58a6ff;
+    }
+
+    .tab-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tab-title {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tab-sub {
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .file-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+      color: #7ee787;
+      background: rgba(46, 160, 67, 0.14);
+      border: 1px solid rgba(46, 160, 67, 0.3);
+      border-radius: 4px;
+      padding: 1px 5px;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .file-pill.stalled {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    .empty-tabs {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      padding: 10px 6px;
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+    }
+
+    .trust-notice {
+      background: rgba(56, 139, 253, 0.08);
+      border: 1px solid rgba(56, 139, 253, 0.24);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 10.5px;
+      color: #a5d6ff;
+      line-height: 1.45;
+    }
+
+    .trust-notice strong {
+      color: #e6edf3;
+    }
+
+    .toast {
+      margin-top: 6px;
+      font-size: 10.5px;
+      color: #7ee787;
+      min-height: 15px;
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <div class="logo">OB</div>
+      <div class="title-group">
+        <div class="title">Overleaf Bridge MCP</div>
+        <div class="subtitle" id="versionLabel">v1.0.0 · Localhost WS</div>
+      </div>
+    </div>
+    <div class="status-pill" id="statusPill">
+      <span class="dot disconnected" id="statusDot"></span>
+      <span id="statusText">Checking...</span>
+    </div>
+  </header>
+
+  <div class="alert" id="errorBanner" role="alert"></div>
+
+  <section class="card">
+    <div class="card-header">
+      <span class="card-title">1-Time Pairing / 一次性配对</span>
+      <span class="port-badge" id="portBadge">127.0.0.1:27123</span>
+    </div>
+
+    <div class="input-row">
+      <input
+        id="tokenInput"
+        class="token-input"
+        type="password"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Paste Pairing Token from IDE / CLI"
+      />
+      <button id="toggleTokenBtn" class="btn btn-icon" type="button" title="Show/Hide Token">
+        Show
+      </button>
+    </div>
+
+    <button id="saveBtn" class="btn btn-primary" type="button">
+      保存并授权连接 / Pair &amp; Connect
+    </button>
+
+    <div class="btn-row">
+      <button id="reconnectBtn" class="btn" type="button">重试连接 / Retry</button>
+      <button id="disconnectBtn" class="btn btn-danger" type="button">断开 / Reset</button>
+    </div>
+
+    <div class="hint">
+      Run <code>npm run token</code> in your local terminal (never exposed to LLM context).
+      Supports concurrent multi-IDE connections &amp; persists across reboots.
+    </div>
+    <div class="toast" id="toastMsg" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <span class="card-title">Active Overleaf Tabs / 已打开项目</span>
+      <span class="subtitle" id="tabsCount">0 tabs</span>
+    </div>
+    <div class="tabs-list" id="tabsList">
+      <div class="empty-tabs">No Overleaf project tabs detected.</div>
+    </div>
+  </section>
+
+  <footer class="trust-notice">
+    <strong>Local-Only Privacy:</strong> Each user runs this locally on their own logged-in Overleaf
+    browser session. Zero Overleaf cookies or passwords are ever read or stored.
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

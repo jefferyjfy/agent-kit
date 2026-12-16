@@ -1,0 +1,3 @@
+#!/bin/sh
+# Hard pre-commit privacy & zero-leak gate for jefferyjfy/agent-kit
+node scripts/sanitize_audit.mjs --staged

@@ -1,0 +1,11 @@
+{
+  "name": "invariant-guard",
+  "displayName": "Invariant Guard (Locked User Requirements + Git Checkpoints)",
+  "version": "1.0.0",
+  "description": "Locks user-confirmed requirements (INV-001..INV-012) as machine-verifiable invariants. A deterministic PreToolUse hook simulates every edit_file / write_file in memory and hard-denies any regression BEFORE it touches disk unless the user explicitly re-confirms (\"确认修改 <INV-ID>\") in their own prompt. Also blocks `git commit --no-verify` bypasses and ships a verified Git checkpoint CLI for the plugins repo.",
+  "suggestedPrompts": [
+    "Verify all locked invariants on disk (node bin/verify_invariants.mjs)",
+    "Create a verified Git checkpoint of the plugins repo",
+    "Show which user requirements are currently locked"
+  ]
+}

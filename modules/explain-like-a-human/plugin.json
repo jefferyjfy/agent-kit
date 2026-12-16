@@ -1,0 +1,10 @@
+{
+  "name": "explain-like-a-human",
+  "displayName": "Explain Like a Human (6-Pillar Visual Teaching Rule)",
+  "version": "1.0.0",
+  "description": "Global teaching & explanation rule distilled from the user's golden 6-pillar prompt: whenever the user asks to learn, clarify, or compare concepts, automatically reframe the question into Human-First Intuition + Visual Diagrams + Non-Binary Comparison + When-to-Use Decision Matrix + Concrete Runnable Code + Anti-Brevity Depth.",
+  "suggestedPrompts": [
+    "用通体舒泰教学法给我讲透 WebSocket 和 SSE 的区别",
+    "我没看懂这个架构设计，用图文和具体代码拆给我看"
+  ]
+}

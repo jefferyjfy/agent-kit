@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "codex-collab-bridge": {
+      "command": "node",
+      "args": [
+        "{{MODULE_DIR_JSON}}/server/codex-mcp-server.mjs"
+      ]
+    }
+  }
+}

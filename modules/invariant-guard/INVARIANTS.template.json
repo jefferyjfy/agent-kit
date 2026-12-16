@@ -1,0 +1,248 @@
+{
+  "schemaVersion": 1,
+  "description": "User-confirmed locked requirements (machine-verifiable). Existing INV-* entries may NOT be deleted, renamed, disabled or weakened without explicit user confirmation (\"确认修改 <INV-ID>\"). Adding brand-new INV-* entries or adding extra rules to existing entries is always allowed.",
+  "invariants": [
+    {
+      "id": "INV-001",
+      "title": "Sidebar Sub-Agents run ONLY inside the dedicated isolated Sub-Agents project",
+      "severity": "critical",
+      "userStatement": "用户明确要求：所有侧边栏子 Agent 必须严格运行在专用的隔离 Sub-Agents 项目（[SubAgents] / plan-and-execute/agent_cockpit）中，绝不允许把任何子 Agent 对话塞进用户的主项目；sidebar_subagent.ps1 默认且唯一的 Scope 必须是 isolated。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/sidebar_subagent.ps1",
+      "mustMatch": [
+        { "pattern": "\\[ValidateSet\\(\"isolated\"\\)\\]", "description": "Scope parameter ValidateSet must allow ONLY \"isolated\"" },
+        { "pattern": "\\[string\\]\\$Scope\\s*=\\s*\"isolated\"", "description": "Default $Scope must be \"isolated\"" },
+        { "pattern": "function\\s+Resolve-SubagentProjectId\\b", "description": "Resolve-SubagentProjectId function must exist" },
+        { "pattern": "\\$subProjectId\\s*=\\s*Resolve-SubagentProjectId\\b", "description": "Sub-agent project id must be resolved via Resolve-SubagentProjectId" },
+        { "pattern": "projectId\\s*=\\s*\\$subProjectId", "description": "Spawned sub-agent conversations must be created with projectId = $subProjectId" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "\\$Scope\\s*=\\s*[\"']group[\"']", "flags": "i", "description": "Must NOT default/assign $Scope = \"group\"" },
+        { "pattern": "ValidateSet\\([^)]*[\"']group[\"']", "flags": "i", "description": "Scope ValidateSet must NOT accept \"group\"" },
+        { "pattern": "\\$subProjectId\\s*=\\s*\\$env:ANTIGRAVITY_PROJECT_ID", "flags": "i", "description": "Must NOT route sub-agents into the user's main project ($env:ANTIGRAVITY_PROJECT_ID)" },
+        { "pattern": "\\bprojectId\\s*=\\s*\\$env:ANTIGRAVITY_PROJECT_ID", "flags": "i", "description": "Must NOT create sub-agent conversations with projectId = $env:ANTIGRAVITY_PROJECT_ID" }
+      ]
+    },
+    {
+      "id": "INV-002",
+      "title": "Top-Right Overview-style non-movable Todo HUD (421px, Noto Sans SC 15, auto-hide)",
+      "severity": "critical",
+      "userStatement": "用户明确要求：右上角 Todo 框必须与 Overview 模块同款外观（锁定宽度 421、Noto Sans SC 字体、15 号字），固定不可拖动、不可缩放，并且任务完成后自动划掉、约 1.5 秒后淡出并消失。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/todo_hud.ps1",
+      "mustMatch": [
+        { "pattern": "Width=\"421\"", "description": "HUD width must be locked at 421" },
+        { "pattern": "Noto Sans SC", "description": "HUD must use Noto Sans SC font" },
+        { "pattern": "FontSize=\"15\"", "description": "Todo list items must use FontSize 15" },
+        { "pattern": "Topmost=\"True\"", "description": "HUD must stay Topmost" },
+        { "pattern": "ResizeMode=\"NoResize\"", "description": "HUD must not be resizable" },
+        { "pattern": "\\$allDone\\s*=", "description": "HUD must compute allDone state" },
+        { "pattern": "completedAt", "description": "HUD must track completedAt for auto-hide" },
+        { "pattern": "\\$elapsed\\s+-le\\s+1500", "description": "HUD must keep the 1.5s post-completion hold before fading out" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "\\.DragMove\\(", "description": "HUD must NOT be draggable (.DragMove() forbidden)" },
+        { "pattern": "ResizeMode=\"CanResize(WithGrip)?\"", "description": "HUD must NOT be resizable" }
+      ]
+    },
+    {
+      "id": "INV-003",
+      "title": "Zero-polling OS FileSystemWatcher sub-agent auto-wakeup",
+      "severity": "critical",
+      "userStatement": "用户明确要求：子 Agent 完成后的自动唤醒必须基于操作系统 FileSystemWatcher 事件（WaitForChanged）零轮询实现，主 Agent 绝不能在子 Agent 完成后卡住。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/sidebar_subagent.ps1",
+      "mustMatch": [
+        { "pattern": "System\\.IO\\.FileSystemWatcher", "description": "Must use System.IO.FileSystemWatcher" },
+        { "pattern": "\\.WaitForChanged\\(", "description": "Must block on FileSystemWatcher.WaitForChanged()" },
+        { "pattern": "\"wait\"", "description": "-Action wait must remain available" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-004",
+      "title": "Hot-pluggable plugin with zero host-version coupling",
+      "severity": "critical",
+      "userStatement": "用户明确要求：插件必须可热插拔（hotplug.ps1 支持 enable / disable / status），并且绝不能硬编码 WindowsApps\\OpenAI.Codex_<版本号> 之类的宿主版本路径。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/hotplug.ps1",
+      "mustMatch": [
+        { "pattern": "\\[ValidateSet\\(\"enable\",\\s*\"disable\",\\s*\"status\"\\)\\]", "description": "Mode must support enable/disable/status" },
+        { "pattern": "\\$Mode\\s+-eq\\s+\"enable\"", "description": "enable branch must exist" },
+        { "pattern": "\\$Mode\\s+-eq\\s+\"disable\"", "description": "disable branch must exist" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "WindowsApps[\\\\/]+OpenAI\\.Codex_", "flags": "i", "description": "Must NOT hardcode WindowsApps\\OpenAI.Codex_ host path" },
+        { "pattern": "OpenAI\\.Codex_[0-9]", "flags": "i", "description": "Must NOT hardcode a versioned OpenAI.Codex_<version> package name" }
+      ]
+    },
+    {
+      "id": "INV-005",
+      "title": "Codex Plus Triple-Lock zero-API-billing guard (bridge server)",
+      "severity": "critical",
+      "userStatement": "用户明确要求：Codex 协作只能使用 ChatGPT Plus 订阅额度——必须保留强制 ChatGPT 登录（forced_login_method）、清洗 OPENAI_API_KEY 等环境变量、默认禁止 Credits 回退（allowCreditsFallback=false）与 98% 熔断，绝不允许产生 API 信用卡计费。",
+      "file": "{{PLUGINS_DIR_JSON}}/codex-collab/server/codex-mcp-server.mjs",
+      "mustMatch": [
+        { "pattern": "forced_login_method", "description": "Forced ChatGPT login lock must be preserved" },
+        { "pattern": "OPENAI_API_KEY", "description": "OPENAI_API_KEY sanitization must be documented/preserved" },
+        { "pattern": "allowCreditsFallback\\s*=\\s*false", "description": "allowCreditsFallback must default to false" },
+        { "pattern": "buildSanitizedCodexEnv\\(process\\.env\\)", "description": "Codex child env must be built via buildSanitizedCodexEnv(process.env)" },
+        { "pattern": "enforcePreFlightPlusGuard\\(allowCreditsFallback\\)", "description": "Pre-flight Plus guard + circuit breaker must run before every Codex turn" },
+        { "pattern": "PLUS_LOCK_CONFIG_ARGS", "description": "Forced CLI lock args must be prepended" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "allowCreditsFallback\\s*=\\s*true", "description": "Must NOT default allowCreditsFallback to true" },
+        { "pattern": "allowCreditsFallback\\s*:\\s*true", "description": "Must NOT hardcode allowCreditsFallback: true" },
+        { "pattern": "\\benv\\s*:\\s*process\\.env\\b", "description": "Must NOT spawn Codex with the raw unsanitized process.env" },
+        { "pattern": "OPENAI_API_KEY\\s*=\\s*[\"'`]", "description": "Must NOT inject an OPENAI_API_KEY" }
+      ]
+    },
+    {
+      "id": "INV-006",
+      "title": "Hard PreToolUse pipeline & pool gates",
+      "severity": "critical",
+      "userStatement": "用户明确要求：必须用确定性的 PreToolUse 代码硬闸门（HARD PIPELINE GATE / HARD POOL GATE，decision: 'deny'）替代软提示，未初始化 Todo 时禁止执行变更工具，并禁止重复开启同槽位子 Agent 窗口。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/hooks/pipeline_guard.mjs",
+      "mustMatch": [
+        { "pattern": "\\[HARD PIPELINE GATE\\]", "description": "HARD PIPELINE GATE deny must be preserved" },
+        { "pattern": "\\[HARD POOL GATE\\]", "description": "HARD POOL GATE deny must be preserved" },
+        { "pattern": "decision:\\s*'deny'", "description": "Gate must emit decision: 'deny'" },
+        { "pattern": "if\\s*\\(mode\\s*===\\s*'pre'\\)", "description": "PreToolUse ('pre') mode handler must exist" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-007",
+      "title": "Codex global research redline intact",
+      "severity": "critical",
+      "userStatement": "用户明确要求：~/.codex/AGENTS.md 中的「全局科研工作规则」红线章节必须完整保留，不得删除或改名。",
+      "file": "{{CODEX_DIR_JSON}}/AGENTS.md",
+      "mustMatch": [
+        { "pattern": "^# 全局科研工作规则", "flags": "m", "description": "Top-level heading '# 全局科研工作规则' must exist" },
+        { "pattern": "^## 1\\. 适用范围与总目标", "flags": "m", "description": "Section 1 (适用范围与总目标) must exist" },
+        { "pattern": "^## 6\\. 完成标准与交付", "flags": "m", "description": "Section 6 (完成标准与交付) must exist" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-008",
+      "title": "Codex persistent slot reuse & auto-rotation (bridge server)",
+      "severity": "critical",
+      "userStatement": "用户明确要求：同一场景的 Codex 协作必须复用持久槽位的热会话（最多 6 轮后自动轮换），盲审（blind / independent-review）必须始终开启全新会话，不得复用。",
+      "file": "{{PLUGINS_DIR_JSON}}/codex-collab/server/codex-mcp-server.mjs",
+      "mustMatch": [
+        { "pattern": "function\\s+normalizeSlotName\\(", "description": "normalizeSlotName must exist" },
+        { "pattern": "function\\s+findWarmSlotSession\\(", "description": "findWarmSlotSession (warm slot reuse) must exist" },
+        { "pattern": "max_turns\\s*=\\s*6", "description": "Default max_turns must be 6" },
+        { "pattern": "blind\\|independent-review", "description": "Blind/independent reviews must be excluded from warm reuse" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-009",
+      "title": "Multi-agent sidebar slot pool reuse & handoff",
+      "severity": "critical",
+      "userStatement": "用户明确要求：侧边栏子 Agent 必须通过持久槽位池（subagent_pool.json + -Action dispatch）复用同场景的热会话、超过阈值自动轮换交接，绝不浪费地为同一角色重复开窗口。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/sidebar_subagent.ps1",
+      "mustMatch": [
+        { "pattern": "subagent_pool\\.json", "description": "Slot pool state file subagent_pool.json must be used" },
+        { "pattern": "\\[ValidateSet\\(\"dispatch\"", "description": "-Action dispatch must be the first/primary action" },
+        { "pattern": "\\$Action\\s+-eq\\s+\"dispatch\"", "description": "dispatch branch must exist" },
+        { "pattern": "DISPATCH_MODE=REUSED", "description": "Warm slot reuse (DISPATCH_MODE=REUSED) must be preserved" },
+        { "pattern": "turnCount", "description": "Per-slot turnCount tracking must be preserved" },
+        { "pattern": "\\$MaxTranscriptKB\\s*=\\s*220", "description": "Context bloat guard (220 KB) must be preserved" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-010",
+      "title": "Codex Plus Triple-Lock core implementation (env strip list, forced flags, 98% breaker)",
+      "severity": "critical",
+      "userStatement": "用户明确要求：Triple-Lock 的核心实现必须完整保留——剥离 OPENAI_API_KEY / CODEX_API_KEY / OPENAI_BASE_URL 等环境变量、强制 forced_login_method=\"chatgpt\"、5h/7d 熔断阈值默认 98%、默认禁止 Credits 回退。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/usage_aggregator.mjs",
+      "mustMatch": [
+        { "pattern": "export const STRIPPED_ENV_VARS", "description": "STRIPPED_ENV_VARS list must exist" },
+        { "pattern": "'OPENAI_API_KEY',", "description": "OPENAI_API_KEY must be stripped" },
+        { "pattern": "'CODEX_API_KEY',", "description": "CODEX_API_KEY must be stripped" },
+        { "pattern": "'OPENAI_BASE_URL',", "description": "OPENAI_BASE_URL must be stripped" },
+        { "pattern": "for\\s*\\(const key of STRIPPED_ENV_VARS\\)", "description": "buildSanitizedCodexEnv must iterate STRIPPED_ENV_VARS" },
+        { "pattern": "'forced_login_method=\"chatgpt\"'", "description": "forced_login_method=\"chatgpt\" CLI lock must be present" },
+        { "pattern": "maxUsedPercent5h:\\s*98", "description": "5h circuit breaker default must be 98" },
+        { "pattern": "maxUsedPercent7d:\\s*98", "description": "7d circuit breaker default must be 98" },
+        { "pattern": "allowCreditsFallback:\\s*false", "description": "Credits fallback must default to false" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "allowCreditsFallback:\\s*true", "description": "Must NOT default allowCreditsFallback: true" },
+        { "pattern": "maxUsedPercent(5h|7d):\\s*(99|100)\\b", "description": "Must NOT raise breaker default to 99/100%" }
+      ]
+    },
+    {
+      "id": "INV-011",
+      "title": "Invariant guard hook self-integrity",
+      "severity": "critical",
+      "userStatement": "用户明确要求：铁律守护钩子本身不得被削弱——必须保留用户二次确认闸门（hasUserOverrideInInput）、PreToolUse 拦截（decision: 'deny'）以及 INVARIANTS.json 自保护逻辑。",
+      "file": "{{PLUGINS_DIR_JSON}}/invariant-guard/hooks/invariant_guard.mjs",
+      "mustMatch": [
+        { "pattern": "export function hasUserOverrideInInput\\(", "description": "User re-confirmation gate must exist" },
+        { "pattern": "export function evaluatePreToolUse\\(", "description": "PreToolUse evaluator must exist" },
+        { "pattern": "export function verifyAllOnDisk\\(", "description": "On-disk verifier must exist" },
+        { "pattern": "function diffInvariantRegistry\\(", "description": "INVARIANTS.json self-protection must exist" },
+        { "pattern": "decision:\\s*'deny'", "description": "Hook must be able to deny" },
+        { "pattern": "STOP immediately", "description": "Deny reason must instruct the agent to STOP and ask the user" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-012",
+      "title": "Invariant guard hook stays wired & enabled",
+      "severity": "critical",
+      "userStatement": "用户明确要求：invariant-guard 的 PreToolUse 钩子必须保持启用，并覆盖 write_file / edit_file / run_command；Agent 不得自行关闭或解除挂载（用户本人可在 Customizations 中切换）。",
+      "file": "{{PLUGINS_DIR_JSON}}/invariant-guard/hooks.json",
+      "mustMatch": [
+        { "pattern": "\"enabled\":\\s*true", "description": "Hook group must be enabled" },
+        { "pattern": "write_file\\|edit_file\\|run_command", "description": "Matcher must cover write_file|edit_file|run_command" },
+        { "pattern": "node \\./hooks/invariant_guard\\.mjs pre", "description": "Hook command must run invariant_guard.mjs pre" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "\"enabled\":\\s*false", "description": "Hook group must NOT be disabled" }
+      ]
+    },
+    {
+      "id": "INV-013",
+      "title": "Detached WMI -STA Todo HUD resurrection & full-tool PreToolUse Todo coverage",
+      "severity": "critical",
+      "userStatement": "用户明确要求：无论打开哪个对话、执行任何多步骤任务（含 MCP 与工作流调用），都必须强制有右上角 Todo List 且 HUD 必须以 WMI 脱离进程树 + -STA 方式可靠复活，不得静默消失。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/todo_mcp_server.mjs",
+      "mustMatch": [
+        { "pattern": "Win32_Process", "description": "HUD launcher must use WMI Win32_Process.Create to escape Job Object termination" },
+        { "pattern": "-STA", "description": "HUD launcher must pass -STA required by WPF" },
+        { "pattern": "isHudHeartbeatFresh", "description": "HUD launcher must check hud_heartbeat.txt freshness" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-014",
+      "title": "Dynamic newest Codex CLI binary discovery (unlocks GPT-6.3-Astra, zero hardcoded version)",
+      "severity": "critical",
+      "userStatement": "用户明确要求：codex-collab 必须动态发现本机最新版的 Codex 客户端（如新版 Codex 桌面端 0.177.4+ 以解锁 GPT-6.3-Astra 与 persistent 档位），不得写死 WindowsApps 版本号，也不得回退到旧版插件导致新模型消失。",
+      "file": "{{PLUGINS_DIR_JSON}}/codex-collab/server/codex-mcp-server.mjs",
+      "mustMatch": [
+        { "pattern": "function\\s+discoverWindowsCodexAppxBinaries\\(", "description": "Dynamic Get-AppxPackage discovery must exist" },
+        { "pattern": "function\\s+probeCodexVersion\\(", "description": "Real --version probing must exist to pick newest binary" },
+        { "pattern": "'persistent'", "description": "GPT-6.3-Astra persistent reasoning effort must be supported" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "WindowsApps[\\\\/]+OpenAI\\.Codex_", "flags": "i", "description": "Must NOT hardcode versioned WindowsApps\\OpenAI.Codex_ paths" }
+      ]
+    },
+    {
+      "id": "INV-015",
+      "title": "Strict per-conversation Todo HUD isolation (live .pbtxt title & headless sub-agent exclusion)",
+      "severity": "critical",
+      "userStatement": "用户明确要求：不同对话窗口必须严格显示各自对应的 Todo List，正在执行时准确弹出、对话结束后自动消失，绝不允许后台子 Agent 或其他对话的 0/4 看板串台弹到已结束的窗口上。",
+      "file": "{{PLUGINS_DIR_JSON}}/plan-and-execute/bin/todo_hud.ps1",
+      "mustMatch": [
+        { "pattern": "function\\s+Get-LiveAntigravityConvMeta\\b", "description": "HUD must resolve authoritative annotations/<convId>.pbtxt title live" },
+        { "pattern": "\\$meta\\.IsHeadlessSub", "description": "HUD must exclude headless native invoke_subagent boards from bleeding onto user windows" },
+        { "pattern": "function\\s+Test-BoardStaleZombie\\b", "description": "HUD must expire abandoned stale boards on idle conversations" }
+      ],
+      "mustNotMatch": []
+    }
+  ]
+}

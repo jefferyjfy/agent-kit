@@ -1,0 +1,17 @@
+{
+  "invariant-guard-hard-regression-blocker": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/invariant_guard.mjs pre",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+name: agent-kit CI (Zero-Leak Audit & Cross-Harness Sandbox E2E)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Zero-Leak Sanitization Audit
+        run: node scripts/sanitize_audit.mjs --all
+
+      - name: Cross-Harness Install, Idempotency & Uninstall E2E
+        run: node scripts/test_e2e.mjs
