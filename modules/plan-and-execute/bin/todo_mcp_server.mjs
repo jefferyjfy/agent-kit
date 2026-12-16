@@ -928,6 +928,7 @@ const USAGE_TOOLS = [
         primary: { type: 'string' },
         escalation: { type: 'string' },
         executor: { type: 'string' },
+        webSearch: { type: 'string' },
         autoEscalate: { type: 'boolean' },
         escalateFailThreshold: { type: 'number', minimum: 1, maximum: 5 },
         escalateFileThreshold: { type: 'number', minimum: 2, maximum: 20 },
@@ -1163,6 +1164,14 @@ function formatUsageSummary(snap, focus = 'all') {
   );
   for (const reason of pl.blockReasons || []) lines.push(`  ⚠ ${reason}`);
   for (const w of pl.warnings || []) lines.push(`  ⚠ ${w}`);
+  const wb = snap?.externalProviders?.workbuddy;
+  if (wb) {
+    const wbModel = wb.defaultModelMeta ? `${wb.defaultModelMeta.label} (${wb.defaultModelMeta.creditRate})` : wb.defaultModel || 'deepseek-v4-pro';
+    const wbCred = wb.telemetry && wb.telemetry.totalCalls > 0 ? ` · 本机桥接已耗 ${wb.telemetry.totalCreditsUsed} 积分 (${wb.telemetry.totalCalls} 次)` : '';
+    lines.push(
+      `• WorkBuddy 会员积分池（官方 CLI ${wb.installed ? `v${wb.version || 'CLI'}` : '未安装'} · 持久登录）: 默认 ${wbModel} / effort=${wb.defaultEffort || 'medium'} · 搜索 ${wb.searchModel || 'deepseek-v4.1-flash'}${wbCred}`
+    );
+  }
   return lines.join('\n');
 }
 

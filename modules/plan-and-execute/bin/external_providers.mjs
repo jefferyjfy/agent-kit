@@ -18,26 +18,42 @@ const WORKBUDDY_STATE_DIR = path.join(os.homedir(), '.gemini', 'config', 'plugin
 const WORKBUDDY_CONFIG_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_config.json');
 const WORKBUDDY_SESSIONS_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_sessions.json');
 
-export const WORKBUDDY_MODELS = [
-  'default-model',
-  'fast-model',
-  'balanced-model',
-  'primary-model',
-  'deep-model',
-  'gpt-5.6-sol',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna',
-  'gpt-5.5',
-  'gpt-5.4',
-  'gpt-5.3-codex',
-  'gemini-3.5-flash',
-  'glm-5.3',
-  'glm-5.2',
-  'kimi-k3',
-  'kimi-k2.6',
-  'minimax-m3',
+export const WORKBUDDY_MODEL_CATALOG = [
+  // Featured 6 flagship models (curated for daily coding, reasoning, long-context & web search)
+  { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', vendor: 'DeepSeek', creditRate: '~0.11x', creditBadge: '省分主力', desc: '极速省分 · 联网搜索/快写/总结首选（实测 ~0.2 积分/次）', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', vendor: 'DeepSeek', creditRate: '~0.5x', creditBadge: '最新推理', desc: '最新 DeepSeek 深度推理旗舰 · 复杂代码与分析', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', vendor: 'Kimi', creditRate: '~1.2-1.6x', creditBadge: '长文旗舰', desc: '超长上下文理解与多文档深度综合', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'kimi-k3.1-pro-highspeed', label: 'Kimi K3.1 Pro 极速', vendor: 'Kimi', creditRate: '~1.6-2.0x', creditBadge: '高倍极速', desc: 'Kimi K3.1 高吞吐极速版 · 响应更快但倍率较高', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'glm-5.4', label: 'GLM-5.4', vendor: '智谱', creditRate: '~0.7-1.0x', creditBadge: '中文旗舰', desc: '智谱最新旗舰 · 中文写作与结构化工程均衡', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'hy4flash-free', label: '混元 Hy4 Flash (限免)', vendor: '腾讯混元', creditRate: '0x', creditBadge: '0 积分限免', desc: '官方限免零积分消耗 · 日常轻量任务随便跑', featured: true, efforts: ['low', 'medium', 'high'] },
+  // Extra 14 models (secondary collapsible fold)
+  { id: 'minimax-m4', label: 'MiniMax M4', vendor: 'MiniMax', creditRate: '~0.4x', creditBadge: '扩展', desc: 'MiniMax M4 通用均衡模型', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'step-5', label: 'Step-5', vendor: '阶跃星辰', creditRate: '~0.5x', creditBadge: '扩展', desc: 'Step-5 推理与通用模型', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'mimo-v2.6-pro', label: 'MiMo V2.6 Pro', vendor: 'MiMo', creditRate: '~0.5x', creditBadge: '扩展', desc: 'MiMo V2.6 Pro 逻辑与代码模型', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'hy4std', label: '混元 Hy4 标准版', vendor: '腾讯混元', creditRate: '~0.3x', creditBadge: '扩展', desc: '腾讯混元标准版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'hy4flash', label: '混元 Hy4 Flash', vendor: '腾讯混元', creditRate: '~0.1x', creditBadge: '扩展', desc: '腾讯混元轻量高速版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.3', label: 'GLM-5.3', vendor: '智谱', creditRate: '~0.6x', creditBadge: '扩展', desc: '智谱 GLM-5.3', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.3-flash', label: 'GLM-5.3 Flash', vendor: '智谱', creditRate: '~0.15x', creditBadge: '扩展', desc: '智谱 GLM-5.3 轻量高速版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.3-flashx', label: 'GLM-5.3 FlashX', vendor: '智谱', creditRate: '~0.15x', creditBadge: '扩展', desc: '智谱 GLM-5.3 FlashX', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.2', label: 'GLM-5.2', vendor: '智谱', creditRate: '~0.5x', creditBadge: '扩展', desc: '智谱 GLM-5.2', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'kimi-k3-2', label: 'Kimi K3-2', vendor: 'Kimi', creditRate: '~1.0x', creditBadge: '扩展', desc: 'Kimi K3-2 标准版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'kimi-k2.8-preview', label: 'Kimi K2.8 Preview', vendor: 'Kimi', creditRate: '~0.8x', creditBadge: '扩展', desc: 'Kimi K2.8 预览版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'minimax-m3.1-flash', label: 'MiniMax M3.1 Flash', vendor: 'MiniMax', creditRate: '~0.15x', creditBadge: '扩展', desc: 'MiniMax 轻量高速版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'minimax-m3-pay', label: 'MiniMax M3 Pay', vendor: 'MiniMax', creditRate: '~0.4x', creditBadge: '扩展', desc: 'MiniMax M3 付费档', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'space-bunny', label: 'Space Bunny', vendor: '实验', creditRate: '实验', creditBadge: '实验', desc: 'WorkBuddy 实验性预览模型', featured: false, efforts: ['low', 'medium', 'high'] },
 ];
-export const WORKBUDDY_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+export const WORKBUDDY_MODELS = WORKBUDDY_MODEL_CATALOG.map((m) => m.id);
+export const WORKBUDDY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const WORKBUDDY_LEGACY_MAP = {
+  'default-model': 'deepseek-v4-pro',
+  'balanced-model': 'deepseek-v4-pro',
+  'primary-model': 'deepseek-v4-pro',
+  'deep-model': 'deepseek-v4-pro',
+  'fast-model': 'deepseek-v4.1-flash',
+  'kimi-k3': 'kimi-k3.1-pro',
+  'minimax-m3': 'minimax-m4',
+};
 
 export const BUILTIN_PROVIDERS = [
   {
@@ -439,29 +455,47 @@ function discoverWorkbuddyCli() {
   return null;
 }
 
+function normalizeWbModel(raw, fallback) {
+  const s = String(raw || '').trim();
+  if (!s) return fallback;
+  return WORKBUDDY_LEGACY_MAP[s] || s;
+}
+
 function readWorkbuddyConfigFile() {
   const def = {
-    defaultModel: 'balanced-model',
-    searchModel: 'fast-model',
+    defaultModel: 'deepseek-v4-pro',
+    searchModel: 'deepseek-v4.1-flash',
     defaultEffort: 'medium',
     lastPing: null,
   };
   try {
     if (!fs.existsSync(WORKBUDDY_CONFIG_FILE)) return def;
     const parsed = JSON.parse(fs.readFileSync(WORKBUDDY_CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
-    return { ...def, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    const merged = { ...def, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    merged.defaultModel = normalizeWbModel(merged.defaultModel, def.defaultModel);
+    merged.searchModel = normalizeWbModel(merged.searchModel, def.searchModel);
+    if (!WORKBUDDY_EFFORTS.includes(merged.defaultEffort)) merged.defaultEffort = def.defaultEffort;
+    return merged;
   } catch {
     return def;
   }
 }
 
-function readWorkbuddyRecentSessions() {
+function readWorkbuddySessionsFile() {
+  const def = { recent: [], telemetry: { totalCreditsUsed: 0, totalCalls: 0, lastCreditUsed: null, lastModel: '', byModel: {} } };
   try {
-    if (!fs.existsSync(WORKBUDDY_SESSIONS_FILE)) return [];
+    if (!fs.existsSync(WORKBUDDY_SESSIONS_FILE)) return def;
     const parsed = JSON.parse(fs.readFileSync(WORKBUDDY_SESSIONS_FILE, 'utf8').replace(/^\uFEFF/, ''));
-    return Array.isArray(parsed?.recent) ? parsed.recent.slice(0, 6) : [];
+    return {
+      recent: Array.isArray(parsed?.recent) ? parsed.recent.slice(0, 8) : [],
+      telemetry: {
+        ...def.telemetry,
+        ...(parsed?.telemetry && typeof parsed.telemetry === 'object' ? parsed.telemetry : {}),
+        byModel: parsed?.telemetry?.byModel && typeof parsed.telemetry.byModel === 'object' ? parsed.telemetry.byModel : {},
+      },
+    };
   } catch {
-    return [];
+    return def;
   }
 }
 
@@ -469,6 +503,7 @@ let wbVersionCache = { at: 0, version: null, binaryPath: null };
 export function getWorkbuddyPublicStatus() {
   const bin = discoverWorkbuddyCli();
   const cfg = readWorkbuddyConfigFile();
+  const sess = readWorkbuddySessionsFile();
   const now = Date.now();
   let version = wbVersionCache.version;
   if (bin && (wbVersionCache.binaryPath !== bin.displayPath || now - wbVersionCache.at > 60000)) {
@@ -483,16 +518,22 @@ export function getWorkbuddyPublicStatus() {
     }
     wbVersionCache = { at: now, version, binaryPath: bin.displayPath };
   }
+  const activeMeta = WORKBUDDY_MODEL_CATALOG.find((m) => m.id === cfg.defaultModel) || WORKBUDDY_MODEL_CATALOG[1];
+  const searchMeta = WORKBUDDY_MODEL_CATALOG.find((m) => m.id === cfg.searchModel) || WORKBUDDY_MODEL_CATALOG[0];
   return {
     installed: Boolean(bin),
     version: bin ? version : null,
     defaultModel: cfg.defaultModel,
+    defaultModelMeta: activeMeta,
     searchModel: cfg.searchModel,
+    searchModelMeta: searchMeta,
     defaultEffort: cfg.defaultEffort,
+    modelCatalog: WORKBUDDY_MODEL_CATALOG,
     supportedModels: WORKBUDDY_MODELS,
     supportedEfforts: WORKBUDDY_EFFORTS,
     lastPing: cfg.lastPing || null,
-    recentSessions: readWorkbuddyRecentSessions(),
+    telemetry: sess.telemetry,
+    recentSessions: sess.recent,
   };
 }
 
@@ -535,7 +576,7 @@ export async function pingWorkbuddyLive() {
   try {
     const out = execFileSync(
       bin.command,
-      [...bin.prefixArgs, '-p', '--output-format', 'json', '--model', 'fast-model', '--tools', '', '--permission-mode', 'dontAsk', '只回复两个字：正常'],
+      [...bin.prefixArgs, '-p', '--output-format', 'json', '--model', 'deepseek-v4.1-flash', '--tools', '', '--permission-mode', 'dontAsk', '只回复两个字：正常'],
       { encoding: 'utf8', timeout: 25000, windowsHide: true, env }
     ).trim();
     const latencyMs = Date.now() - t0;
@@ -543,9 +584,17 @@ export async function pingWorkbuddyLive() {
       lastPing = { ok: false, needsLogin: true, latencyMs, checkedAt: new Date().toISOString(), error: '需在终端运行 codebuddy → /login 完成官方会员登录' };
     } else {
       let text = '';
+      let creditUsed = null;
       try {
         const parsed = JSON.parse(out);
-        const obj = Array.isArray(parsed) ? [...parsed].reverse().find((x) => x?.type === 'result') : parsed;
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        for (const ev of arr) {
+          const c = ev?.providerData?.rawUsage?.credit;
+          if (typeof c === 'number' && Number.isFinite(c) && c >= 0) {
+            creditUsed = Math.round(((creditUsed || 0) + c) * 1000) / 1000;
+          }
+        }
+        const obj = [...arr].reverse().find((x) => x?.type === 'result') || arr[arr.length - 1];
         text = String(obj?.result || '').trim();
         if (!text && obj?.duration_api_ms === 0) {
           throw new Error('AUTH_REQUIRED');
@@ -556,7 +605,7 @@ export async function pingWorkbuddyLive() {
         }
       }
       if (!lastPing) {
-        lastPing = { ok: true, needsLogin: false, latencyMs, checkedAt: new Date().toISOString(), replyPreview: text.slice(0, 40) || 'OK', error: '' };
+        lastPing = { ok: true, needsLogin: false, latencyMs, creditUsed, pingModel: 'deepseek-v4.1-flash', checkedAt: new Date().toISOString(), replyPreview: text.slice(0, 40) || 'OK', error: '' };
       }
     }
   } catch (err) {

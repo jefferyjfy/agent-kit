@@ -95,11 +95,12 @@ const DEFAULT_PLUS_LOCK = {
 };
 
 const DEFAULT_ORCHESTRA_ROLES = {
-  // Concrete 4-slot hard-rule routing (read directly by sidebar_subagent.ps1 & Codex bridge)
+  // Concrete 5-slot hard-rule routing (read directly by sidebar_subagent.ps1, Codex bridge & WorkBuddy bridge)
   light: 'gemini-4-hydrogen-high', // Read-only search / run tests / verify
   primary: 'gemini-4-neon-high', // Default write/edit/doc sub-agent workhorse (Google AI Ultra pool)
   escalation: 'claude-opus-5-5-high', // Hard-triggered on >=2 failures or >=5 files (saves Claude pool)
   executor: 'codex-plus', // Backend execution / video & audio multimodal / blind review (GPT-6.3-Astra)
+  webSearch: 'workbuddy:deepseek-v4.1-flash-low', // Online search / web lookup / lightweight summary (WorkBuddy credits)
   autoEscalate: true,
   escalateFailThreshold: 2,
   escalateFileThreshold: 5,
@@ -148,20 +149,23 @@ export function updateOrchestraRoles(patch = {}) {
     'claude-opus-5-5-medium',
     'claude-opus-5-5-high',
   ];
+  const WORKBUDDY_SLUG_RE = /^workbuddy:[a-z0-9][a-z0-9._-]{1,42}(?:-(low|medium|high|xhigh|max))?$/;
+  const isWorkbuddySlug = (v) => typeof v === 'string' && WORKBUDDY_SLUG_RE.test(v);
   const allowed = {
-    light: allAgentSlugs,
-    primary: allAgentSlugs,
-    escalation: allAgentSlugs,
-    executor: ['codex-plus', ...allAgentSlugs, 'disabled'],
-    conductor: ['gemini-4-neon', 'gemini-4-carbon', 'claude-opus-5-5'],
-    scout: allAgentSlugs,
-    builder: ['auto', ...allAgentSlugs],
-    writer: allAgentSlugs,
-    reviewer: ['auto', 'codex-plus', ...allAgentSlugs],
-    codexCoBuild: ['green_only', 'disabled'],
+    light: { vals: allAgentSlugs, allowWb: true },
+    primary: { vals: allAgentSlugs, allowWb: true },
+    escalation: { vals: allAgentSlugs, allowWb: true },
+    executor: { vals: ['codex-plus', ...allAgentSlugs, 'disabled'], allowWb: true },
+    webSearch: { vals: ['codex-plus', ...allAgentSlugs, 'disabled'], allowWb: true },
+    conductor: { vals: ['gemini-4-neon', 'gemini-4-carbon', 'claude-opus-5-5'], allowWb: false },
+    scout: { vals: allAgentSlugs, allowWb: true },
+    builder: { vals: ['auto', ...allAgentSlugs], allowWb: true },
+    writer: { vals: allAgentSlugs, allowWb: true },
+    reviewer: { vals: ['auto', 'codex-plus', ...allAgentSlugs], allowWb: true },
+    codexCoBuild: { vals: ['green_only', 'disabled'], allowWb: false },
   };
-  for (const [k, vals] of Object.entries(allowed)) {
-    if (typeof patch[k] === 'string' && vals.includes(patch[k])) {
+  for (const [k, spec] of Object.entries(allowed)) {
+    if (typeof patch[k] === 'string' && (spec.vals.includes(patch[k]) || (spec.allowWb && isWorkbuddySlug(patch[k])))) {
       next[k] = patch[k];
     }
   }

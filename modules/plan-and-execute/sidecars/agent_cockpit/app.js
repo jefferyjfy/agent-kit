@@ -13,6 +13,8 @@
   let extSelectedId = 'deepseek';
   let extCreatingCustom = false;
   let extMsg = { kind: '', text: '' };
+  let scWbExpanded = false;
+  let scWbShowAll = false;
 
   // Models tab UI drafts (survive re-renders)
   const draft = { model: null, effort: null, max5h: null, max7d: null };
@@ -514,6 +516,59 @@
       </div>`;
   }
 
+  function renderWorkbuddyCard(extState) {
+    const wb = extState?.workbuddy;
+    if (!wb) return '';
+    const catalog = Array.isArray(wb.modelCatalog) && wb.modelCatalog.length > 0 ? wb.modelCatalog : [];
+    const featured = catalog.filter((m) => m.featured);
+    const extra = catalog.filter((m) => !m.featured);
+    const activeMeta = catalog.find((m) => m.id === wb.defaultModel) || featured[0] || { label: wb.defaultModel || 'deepseek-v4-pro', creditRate: '~0.5x', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
+    const tele = wb.telemetry || {};
+    const teleLine = tele.totalCalls > 0 ? `本机桥接已耗 ${tele.totalCreditsUsed} 积分 (${tele.totalCalls}次)` : '按 Token × 模型倍率扣分';
+    const listModels = scWbShowAll ? catalog : featured;
+    const rowsHtml = scWbExpanded
+      ? `
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:5px;">
+          ${listModels
+            .map((m) => {
+              const act = m.id === wb.defaultModel;
+              const isSearch = m.id === wb.searchModel;
+              return `
+                <div class="sess-row" style="cursor:pointer;padding:6px 8px;border-radius:7px;background:${act ? 'rgba(6,182,212,0.12)' : 'rgba(255,255,255,0.025)'};border:1px solid ${act ? 'rgba(6,182,212,0.4)' : 'rgba(255,255,255,0.05)'};" data-sc-wb-pick="${esc(m.id)}">
+                  <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+                    <span style="color:#22d3ee;">${act ? '✓' : '·'}</span>
+                    <span style="font-weight:${act ? '600' : '500'};color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.label)}</span>
+                    <span class="corner-mini-pill">${esc(m.creditRate)}</span>
+                  </span>
+                  <span class="sess-meta">${isSearch ? '搜索默认' : esc(m.creditBadge || '')}</span>
+                </div>`;
+            })
+            .join('')}
+          ${extra.length > 0 ? `<button type="button" class="btn-ghost" id="btn-sc-wb-more" style="font-size:11px;padding:4px 8px;">${scWbShowAll ? `收起其余 ${extra.length} 款 ▴` : `展开其余 ${extra.length} 款模型 ▸`}</button>` : ''}
+          <div style="margin-top:4px;">
+            <div class="sw-title" style="margin-bottom:4px;">思考深度 <span class="m-sub">${esc(wb.defaultEffort || 'medium')}</span></div>
+            <div class="eff-row">
+              ${(wb.supportedEfforts || ['low', 'medium', 'high', 'xhigh', 'max'])
+                .map((lv) => `<button type="button" class="eff-btn ${wb.defaultEffort === lv ? 'active' : ''}" data-sc-wb-main-eff="${esc(lv)}">${esc(lv)}</button>`)
+                .join('')}
+            </div>
+          </div>
+        </div>`
+      : '';
+    return `
+      <div class="m-card" style="border-color:rgba(6,182,212,0.28);">
+        <div class="m-title" id="btn-sc-wb-toggle" style="cursor:pointer;justify-content:space-between;">
+          <span><span class="ext-dot" style="background:#06b6d4"></span> WorkBuddy 会员积分池 <span class="m-sub">${wb.installed ? 'v' + esc(wb.version || 'CLI') : '未安装'}</span></span>
+          <span class="m-sub" style="color:#22d3ee;">${scWbExpanded ? '收起 ▴' : '展开选择 ▾'}</span>
+        </div>
+        <div class="fam-foot" style="margin-top:2px;">
+          <span>当前：${esc(activeMeta.label)} (${esc(activeMeta.creditRate)}) · ${esc(wb.defaultEffort || 'medium')}</span>
+          <span>${esc(teleLine)}</span>
+        </div>
+        ${rowsHtml}
+      </div>`;
+  }
+
   function renderModels(usage) {
     const container = document.getElementById('view-models');
     if (!container) return;
@@ -532,16 +587,37 @@
       ${renderFamilies('Gemini 4 家族配额', '✦', 'gemini', gFams, ag?.pools?.gemini)}
       ${renderFamilies('Claude Opus / Sonnet 5.5 配额', '◆', 'claude', cFams, ag?.pools?.claude)}
       ${renderCodex(usage.codex)}
+      ${renderWorkbuddyCard(latestExtState)}
       ${renderPlusLock(usage.codex)}
       <div class="corner-foot-wrap">
         <button type="button" class="corner-foot-btn" id="btn-models-corner-ext">
-          <span>WorkBuddy 会员 CLI · 扩展官方 API 池（DeepSeek / OpenAI / Kimi / 自定义）</span>
-          <span class="corner-mini-pill">${latestExtState?.workbuddy?.installed ? 'WB ✓ · ' : ''}${latestExtState?.configuredCount ?? 0} API ↗</span>
+          <span>扩展官方 API 池（DeepSeek / OpenAI / Kimi / 硅基流动 / 自定义）</span>
+          <span class="corner-mini-pill">${latestExtState?.configuredCount ?? 0} API ↗</span>
         </button>
       </div>
       <div class="action-msg ${esc(actionMsg.kind)}" id="action-msg">${esc(actionMsg.text)}</div>`;
     bindModelsHandlers(usage);
-    container.querySelector('#btn-models-corner-ext')?.addEventListener('click', () => setTab('providers'));
+    container.querySelector('#btn-models-corner-ext')?.addEventListener('click', () => { extSubpage = 'catalog'; setTab('providers'); });
+    container.querySelector('#btn-sc-wb-toggle')?.addEventListener('click', () => { scWbExpanded = !scWbExpanded; renderModels(latestUsage); });
+    container.querySelector('#btn-sc-wb-more')?.addEventListener('click', () => { scWbShowAll = !scWbShowAll; renderModels(latestUsage); });
+    container.querySelectorAll('[data-sc-wb-pick]').forEach((row) => {
+      row.addEventListener('click', async () => {
+        const id = row.getAttribute('data-sc-wb-pick');
+        if (!id) return;
+        const r = await sfetch('/api/workbuddy/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ defaultModel: id }) });
+        const j = await r.json();
+        if (j?.ok && j.externalProviders) { latestExtState = j.externalProviders; actionMsg = { kind: 'ok', text: `✓ WorkBuddy 默认模型已切为 ${id}` }; renderModels(latestUsage); }
+      });
+    });
+    container.querySelectorAll('[data-sc-wb-main-eff]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const eff = btn.getAttribute('data-sc-wb-main-eff');
+        if (!eff) return;
+        const r = await sfetch('/api/workbuddy/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ defaultEffort: eff }) });
+        const j = await r.json();
+        if (j?.ok && j.externalProviders) { latestExtState = j.externalProviders; actionMsg = { kind: 'ok', text: `✓ WorkBuddy 思考深度已设为 ${eff}` }; renderModels(latestUsage); }
+      });
+    });
   }
 
   function renderExternalProviders(extState) {
@@ -564,10 +640,10 @@
 
     let innerHtml = '';
     if (extSubpage === 'workbuddy') {
-      const models = Array.isArray(wb.supportedModels) && wb.supportedModels.length ? wb.supportedModels : ['balanced-model', 'fast-model'];
-      const efforts = Array.isArray(wb.supportedEfforts) && wb.supportedEfforts.length ? wb.supportedEfforts : ['low', 'medium', 'high'];
-      const defOpts = models.map((m) => `<option value="${esc(m)}" ${wb.defaultModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('');
-      const sOpts = models.map((m) => `<option value="${esc(m)}" ${wb.searchModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('');
+      const catalog = Array.isArray(wb.modelCatalog) && wb.modelCatalog.length ? wb.modelCatalog : [];
+      const efforts = Array.isArray(wb.supportedEfforts) && wb.supportedEfforts.length ? wb.supportedEfforts : ['low', 'medium', 'high', 'xhigh', 'max'];
+      const defOpts = catalog.map((m) => `<option value="${esc(m.id)}" ${wb.defaultModel === m.id ? 'selected' : ''}>${m.featured ? '★ ' : ''}${esc(m.label)} [${esc(m.creditRate)}]</option>`).join('');
+      const sOpts = catalog.map((m) => `<option value="${esc(m.id)}" ${wb.searchModel === m.id ? 'selected' : ''}>${m.featured ? '★ ' : ''}${esc(m.label)} [${esc(m.creditRate)}]</option>`).join('');
       const effBtns = efforts.map((lv) => `<button type="button" class="eff-btn ${wb.defaultEffort === lv ? 'active' : ''}" data-sc-wb-eff="${esc(lv)}">${esc(lv)}</button>`).join('');
       const ping = wb.lastPing;
       const stCls = !wb.installed ? 'err' : ping?.ok ? 'ok' : ping && !ping.ok ? 'err' : '';

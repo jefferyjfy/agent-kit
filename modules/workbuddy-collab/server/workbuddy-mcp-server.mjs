@@ -26,27 +26,43 @@ const STATE_DIR = path.join(PLUGIN_ROOT, '.state');
 const CONFIG_FILE = path.join(STATE_DIR, 'workbuddy_config.json');
 const SESSIONS_FILE = path.join(STATE_DIR, 'workbuddy_sessions.json');
 
-const SUPPORTED_MODELS = [
-  'default-model',
-  'fast-model',
-  'balanced-model',
-  'primary-model',
-  'deep-model',
-  'gpt-5.6-sol',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna',
-  'gpt-5.5',
-  'gpt-5.4',
-  'gpt-5.3-codex',
-  'gemini-3.5-flash',
-  'glm-5.3',
-  'glm-5.2',
-  'kimi-k3',
-  'kimi-k2.6',
-  'minimax-m3',
+const WORKBUDDY_MODEL_CATALOG = [
+  // Featured 6 flagship models (curated for daily coding, reasoning, long-context & web search)
+  { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', vendor: 'DeepSeek', creditRate: '~0.11x', creditBadge: '省分主力', desc: '极速省分 · 联网搜索/快写/总结首选（实测 ~0.2 积分/次）', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', vendor: 'DeepSeek', creditRate: '~0.5x', creditBadge: '最新推理', desc: '最新 DeepSeek 深度推理旗舰 · 复杂代码与分析', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', vendor: 'Kimi', creditRate: '~1.2-1.6x', creditBadge: '长文旗舰', desc: '超长上下文理解与多文档深度综合', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'kimi-k3.1-pro-highspeed', label: 'Kimi K3.1 Pro 极速', vendor: 'Kimi', creditRate: '~1.6-2.0x', creditBadge: '高倍极速', desc: 'Kimi K3.1 高吞吐极速版 · 响应更快但倍率较高', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'glm-5.4', label: 'GLM-5.4', vendor: '智谱', creditRate: '~0.7-1.0x', creditBadge: '中文旗舰', desc: '智谱最新旗舰 · 中文写作与结构化工程均衡', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { id: 'hy4flash-free', label: '混元 Hy4 Flash (限免)', vendor: '腾讯混元', creditRate: '0x', creditBadge: '0 积分限免', desc: '官方限免零积分消耗 · 日常轻量任务随便跑', featured: true, efforts: ['low', 'medium', 'high'] },
+  // Extra 14 models (collapsible secondary drawer)
+  { id: 'minimax-m4', label: 'MiniMax M4', vendor: 'MiniMax', creditRate: '~0.4x', creditBadge: '扩展', desc: 'MiniMax M4 通用均衡模型', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'step-5', label: 'Step-5', vendor: '阶跃星辰', creditRate: '~0.5x', creditBadge: '扩展', desc: 'Step-5 推理与通用模型', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'mimo-v2.6-pro', label: 'MiMo V2.6 Pro', vendor: 'MiMo', creditRate: '~0.5x', creditBadge: '扩展', desc: 'MiMo V2.6 Pro 逻辑与代码模型', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'hy4std', label: '混元 Hy4 标准版', vendor: '腾讯混元', creditRate: '~0.3x', creditBadge: '扩展', desc: '腾讯混元标准版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'hy4flash', label: '混元 Hy4 Flash', vendor: '腾讯混元', creditRate: '~0.1x', creditBadge: '扩展', desc: '腾讯混元轻量高速版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.3', label: 'GLM-5.3', vendor: '智谱', creditRate: '~0.6x', creditBadge: '扩展', desc: '智谱 GLM-5.3', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.3-flash', label: 'GLM-5.3 Flash', vendor: '智谱', creditRate: '~0.15x', creditBadge: '扩展', desc: '智谱 GLM-5.3 轻量高速版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.3-flashx', label: 'GLM-5.3 FlashX', vendor: '智谱', creditRate: '~0.15x', creditBadge: '扩展', desc: '智谱 GLM-5.3 FlashX', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'glm-5.2', label: 'GLM-5.2', vendor: '智谱', creditRate: '~0.5x', creditBadge: '扩展', desc: '智谱 GLM-5.2', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'kimi-k3-2', label: 'Kimi K3-2', vendor: 'Kimi', creditRate: '~1.0x', creditBadge: '扩展', desc: 'Kimi K3-2 标准版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'kimi-k2.8-preview', label: 'Kimi K2.8 Preview', vendor: 'Kimi', creditRate: '~0.8x', creditBadge: '扩展', desc: 'Kimi K2.8 预览版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'minimax-m3.1-flash', label: 'MiniMax M3.1 Flash', vendor: 'MiniMax', creditRate: '~0.15x', creditBadge: '扩展', desc: 'MiniMax 轻量高速版', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'minimax-m3-pay', label: 'MiniMax M3 Pay', vendor: 'MiniMax', creditRate: '~0.4x', creditBadge: '扩展', desc: 'MiniMax M3 付费档', featured: false, efforts: ['low', 'medium', 'high'] },
+  { id: 'space-bunny', label: 'Space Bunny', vendor: '实验', creditRate: '实验', creditBadge: '实验', desc: 'WorkBuddy 实验性预览模型', featured: false, efforts: ['low', 'medium', 'high'] },
 ];
 
-const SUPPORTED_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const SUPPORTED_MODELS = WORKBUDDY_MODEL_CATALOG.map((m) => m.id);
+const LEGACY_MODEL_MIGRATION = {
+  'default-model': 'deepseek-v4-pro',
+  'balanced-model': 'deepseek-v4-pro',
+  'primary-model': 'deepseek-v4-pro',
+  'deep-model': 'deepseek-v4-pro',
+  'fast-model': 'deepseek-v4.1-flash',
+  'kimi-k3': 'kimi-k3.1-pro',
+  'minimax-m3': 'minimax-m4',
+};
+
+const SUPPORTED_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 const STRIPPED_EXTERNAL_KEY_VARS = [
   'OPENAI_API_KEY',
@@ -61,16 +77,27 @@ function ensureStateDir() {
   fs.mkdirSync(STATE_DIR, { recursive: true });
 }
 
+function normalizeModelId(raw, fallback) {
+  const s = String(raw || '').trim();
+  if (!s) return fallback;
+  if (LEGACY_MODEL_MIGRATION[s]) return LEGACY_MODEL_MIGRATION[s];
+  return s;
+}
+
 function loadConfig() {
   const defaults = {
-    defaultModel: 'balanced-model',
-    searchModel: 'fast-model',
+    defaultModel: 'deepseek-v4-pro',
+    searchModel: 'deepseek-v4.1-flash',
     defaultEffort: 'medium',
   };
   try {
     if (!fs.existsSync(CONFIG_FILE)) return defaults;
     const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-    return { ...defaults, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    const merged = { ...defaults, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    merged.defaultModel = normalizeModelId(merged.defaultModel, defaults.defaultModel);
+    merged.searchModel = normalizeModelId(merged.searchModel, defaults.searchModel);
+    if (!SUPPORTED_EFFORTS.includes(merged.defaultEffort)) merged.defaultEffort = defaults.defaultEffort;
+    return merged;
   } catch {
     return defaults;
   }
@@ -84,15 +111,21 @@ function saveConfig(patch) {
 }
 
 function loadSessions() {
+  const emptyTelemetry = { totalCreditsUsed: 0, totalCalls: 0, lastCreditUsed: null, lastModel: '', byModel: {} };
   try {
-    if (!fs.existsSync(SESSIONS_FILE)) return { slots: {}, recent: [] };
+    if (!fs.existsSync(SESSIONS_FILE)) return { slots: {}, recent: [], telemetry: emptyTelemetry };
     const parsed = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
     return {
       slots: parsed?.slots && typeof parsed.slots === 'object' ? parsed.slots : {},
       recent: Array.isArray(parsed?.recent) ? parsed.recent : [],
+      telemetry: {
+        ...emptyTelemetry,
+        ...(parsed?.telemetry && typeof parsed.telemetry === 'object' ? parsed.telemetry : {}),
+        byModel: parsed?.telemetry?.byModel && typeof parsed.telemetry.byModel === 'object' ? parsed.telemetry.byModel : {},
+      },
     };
   } catch {
-    return { slots: {}, recent: [] };
+    return { slots: {}, recent: [], telemetry: emptyTelemetry };
   }
 }
 
@@ -101,8 +134,41 @@ function saveSessions(data) {
   const trimmed = {
     slots: data.slots || {},
     recent: (data.recent || []).slice(0, 25),
+    telemetry: data.telemetry || { totalCreditsUsed: 0, totalCalls: 0, lastCreditUsed: null, lastModel: '', byModel: {} },
   };
   fs.writeFileSync(SESSIONS_FILE, JSON.stringify(trimmed, null, 2) + '\n', 'utf8');
+}
+
+function recordTelemetry(sessions, { model, creditUsed }) {
+  const t = sessions.telemetry || { totalCreditsUsed: 0, totalCalls: 0, lastCreditUsed: null, lastModel: '', byModel: {} };
+  t.totalCalls = (Number(t.totalCalls) || 0) + 1;
+  t.lastModel = model || t.lastModel || '';
+  if (typeof creditUsed === 'number' && Number.isFinite(creditUsed) && creditUsed >= 0) {
+    t.totalCreditsUsed = Math.round(((Number(t.totalCreditsUsed) || 0) + creditUsed) * 1000) / 1000;
+    t.lastCreditUsed = Math.round(creditUsed * 1000) / 1000;
+    if (model) {
+      const prev = t.byModel[model] || { calls: 0, credits: 0 };
+      t.byModel[model] = {
+        calls: (Number(prev.calls) || 0) + 1,
+        credits: Math.round(((Number(prev.credits) || 0) + creditUsed) * 1000) / 1000,
+      };
+    }
+  }
+  sessions.telemetry = t;
+}
+
+function extractCreditFromParsedEvents(parsed) {
+  let sum = 0;
+  let found = false;
+  const arr = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+  for (const ev of arr) {
+    const c = ev?.providerData?.rawUsage?.credit;
+    if (typeof c === 'number' && Number.isFinite(c) && c >= 0) {
+      sum += c;
+      found = true;
+    }
+  }
+  return found ? Math.round(sum * 1000) / 1000 : null;
 }
 
 function discoverOfficialCodebuddyBinary() {
@@ -271,6 +337,7 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
           );
           return;
         }
+        const creditUsed = extractCreditFromParsedEvents(parsed);
         resolve({
           exitCode: code ?? 0,
           isError: Boolean(resultObj.is_error || (code && code !== 0)),
@@ -278,6 +345,7 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
           sessionId: resultObj.session_id || resumeSessionId || '',
           durationMs: resultObj.duration_ms ?? null,
           usage: resultObj.usage || null,
+          creditUsed,
           numTurns: resultObj.num_turns ?? 1,
         });
         return;
@@ -442,7 +510,7 @@ async function handleTool(name, args) {
   if (name === 'workbuddy_search') {
     const query = String(a.query || '').trim();
     if (!query) return toolResult('workbuddy_search: 缺少 query 参数', null, true);
-    const model = String(a.model || cfg.searchModel || 'fast-model').trim();
+    const model = normalizeModelId(a.model || cfg.searchModel, 'deepseek-v4.1-flash');
     const searchPrompt = [
       '请使用官方联网搜索/网页抓取工具完成以下检索与整理任务，返回简洁、有来源 URL 支撑的结构化中文结论（严禁编造链接）：',
       '',
@@ -456,17 +524,19 @@ async function handleTool(name, args) {
       timeoutSeconds: a.timeout_seconds || 120,
     });
     const sessions = loadSessions();
+    recordTelemetry(sessions, { model, creditUsed: out.creditUsed });
     sessions.recent.unshift({
       session_id: out.sessionId,
       title: `Search: ${query.slice(0, 50)}`,
       model,
       mode: 'web_search',
       duration_ms: out.durationMs,
+      credit_used: out.creditUsed,
       updated_at: new Date().toISOString(),
     });
     saveSessions(sessions);
     return toolResult(
-      `[WorkBuddy Search · ${model}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]\n\n${out.text}`,
+      `[WorkBuddy Search · ${model}${out.creditUsed !== null && out.creditUsed !== undefined ? ` · ${out.creditUsed} 积分` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]\n\n${out.text}`,
       out,
       out.isError
     );
@@ -475,7 +545,7 @@ async function handleTool(name, args) {
   if (name === 'workbuddy_ask' || name === 'workbuddy_reply') {
     const prompt = String(a.prompt || '').trim();
     if (!prompt) return toolResult(`${name}: 缺少 prompt 参数`, null, true);
-    const model = String(a.model || cfg.defaultModel || 'balanced-model').trim();
+    const model = normalizeModelId(a.model || cfg.defaultModel, 'deepseek-v4-pro');
     const effort = String(a.effort || cfg.defaultEffort || 'medium').trim();
     const mode = String(a.mode || 'read_only').trim();
     const maxSlotTurns = Number(a.max_turns) || 6;
@@ -504,6 +574,7 @@ async function handleTool(name, args) {
     });
 
     const nowIso = new Date().toISOString();
+    recordTelemetry(sessions, { model, creditUsed: out.creditUsed });
     if (slotKey && out.sessionId) {
       const prevTurns = resumeId && sessions.slots[slotKey]?.session_id === resumeId ? sessions.slots[slotKey].turns || 0 : 0;
       sessions.slots[slotKey] = {
@@ -522,12 +593,13 @@ async function handleTool(name, args) {
         model,
         mode,
         duration_ms: out.durationMs,
+        credit_used: out.creditUsed,
         updated_at: nowIso,
       });
-      saveSessions(sessions);
     }
+    saveSessions(sessions);
 
-    const header = `[WorkBuddy Code · ${model} · ${mode}${out.sessionId ? ` · session=${out.sessionId.slice(0, 8)}` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]`;
+    const header = `[WorkBuddy Code · ${model} · ${mode}${out.creditUsed !== null && out.creditUsed !== undefined ? ` · ${out.creditUsed} 积分` : ''}${out.sessionId ? ` · session=${out.sessionId.slice(0, 8)}` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]`;
     return toolResult(`${header}\n\n${out.text}`, out, out.isError);
   }
 

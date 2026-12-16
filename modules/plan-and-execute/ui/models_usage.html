@@ -22,6 +22,7 @@
       --accent-gemini: #60a5fa;
       --accent-claude: #e28759;
       --accent-codex: #34d399;
+      --accent-wb: #06b6d4;
       --accent-warn: #eab308;
       --accent-danger: #f87171;
       --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
@@ -300,6 +301,31 @@
       border-color: rgba(52, 211, 153, 0.28);
       background: rgba(52, 211, 153, 0.08);
     }
+    .pill-tag.wb-tag {
+      color: #22d3ee;
+      border-color: rgba(6, 182, 212, 0.34);
+      background: rgba(6, 182, 212, 0.1);
+    }
+    .pill-tag.rate-free {
+      color: #4ade80;
+      border-color: rgba(74, 222, 128, 0.32);
+      background: rgba(74, 222, 128, 0.1);
+    }
+    .pill-tag.rate-low {
+      color: #34d399;
+      border-color: rgba(52, 211, 153, 0.3);
+      background: rgba(52, 211, 153, 0.08);
+    }
+    .pill-tag.rate-mid {
+      color: #93c5fd;
+      border-color: rgba(96, 165, 250, 0.3);
+      background: rgba(96, 165, 250, 0.09);
+    }
+    .pill-tag.rate-high {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.32);
+      background: rgba(251, 191, 36, 0.09);
+    }
     .row-right {
       display: flex;
       align-items: center;
@@ -503,8 +529,10 @@
       position: absolute;
       right: 0;
       top: calc(100% + 6px);
-      min-width: 245px;
-      max-width: 310px;
+      min-width: 280px;
+      max-width: 340px;
+      max-height: 360px;
+      overflow-y: auto;
       padding: 5px;
       border-radius: 10px;
       background: var(--bg-menu);
@@ -519,6 +547,134 @@
       top: auto;
       bottom: calc(100% + 6px);
     }
+    .dd-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 4px 6px;
+    }
+    .dd-group-toggle {
+      appearance: none;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border: none;
+      border-radius: 7px;
+      background: rgba(6, 182, 212, 0.07);
+      color: #67e8f9;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .dd-group-toggle:hover {
+      background: rgba(6, 182, 212, 0.14);
+    }
+    .dd-sublist {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 3px 0 2px 10px;
+      border-left: 1px solid rgba(6, 182, 212, 0.26);
+      margin-left: 8px;
+      margin-top: 2px;
+    }
+    .dd-opt-sub {
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    .dd-opt-main {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .dd-opt-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dd-rate {
+      font-size: 10.5px;
+      padding: 0 5px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      background: var(--bg-chip);
+      font-variant-numeric: tabular-nums;
+    }
+    .dd-rate.rate-free { color: #4ade80; border-color: rgba(74, 222, 128, 0.3); background: rgba(74, 222, 128, 0.09); }
+    .dd-rate.rate-low { color: #34d399; border-color: rgba(52, 211, 153, 0.28); background: rgba(52, 211, 153, 0.08); }
+    .dd-rate.rate-mid { color: #93c5fd; border-color: rgba(96, 165, 250, 0.28); background: rgba(96, 165, 250, 0.08); }
+    .dd-rate.rate-high { color: #fbbf24; border-color: rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.08); }
+    .dd-more-toggle {
+      appearance: none;
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-3);
+      font-family: inherit;
+      font-size: 11px;
+      padding: 5px 8px;
+      text-align: left;
+      cursor: pointer;
+      border-radius: 6px;
+    }
+    .dd-more-toggle:hover { color: var(--text-1); background: var(--bg-hover); }
+    .wb-fold-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .wb-fold-bar:hover { background: var(--bg-hover); }
+    .wb-fold-body {
+      border-top: 1px solid rgba(255, 255, 255, 0.04);
+      background: rgba(6, 182, 212, 0.02);
+    }
+    .wb-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 14px;
+      font-size: 11.5px;
+      color: var(--text-2);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      background: rgba(255, 255, 255, 0.015);
+    }
+    .wb-sub-desc {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-mini-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-3);
+      font-family: inherit;
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .wb-mini-btn:hover { color: var(--text-1); border-color: var(--border-strong); background: var(--bg-hover); }
+    .wb-mini-btn.is-search { color: #22d3ee; border-color: rgba(6, 182, 212, 0.36); background: rgba(6, 182, 212, 0.1); }
     .dd-opt {
       appearance: none;
       width: 100%;
@@ -1232,6 +1388,10 @@ container holding the app. Specify either width or maxWidth, and either height o
       let showGuardChecks = false;
       let showAdvanced = false;
       let openRoleMenu = null;
+      let wbDropdownExpanded = {};
+      let wbDropdownShowAll = {};
+      let wbSectionExpanded = false;
+      let wbSectionShowAll = false;
       let canUpdateContext = false;
       let toastTimer = null;
 
@@ -1307,6 +1467,24 @@ container holding the app. Specify either width or maxWidth, and either height o
       const SVG_GEMINI = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2C12.8 7.5 16.5 11.2 22 12C16.5 12.8 12.8 16.5 12 22C11.2 16.5 7.5 12.8 2 12C7.5 11.2 11.2 7.5 12 2Z" fill="#60a5fa"/></svg>';
       const SVG_CLAUDE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2.5v19M2.5 12h19M5.2 5.2l13.6 13.6M18.8 5.2L5.2 18.8" stroke="#e28759" stroke-width="1.9" stroke-linecap="round"/></svg>';
       const SVG_CODEX = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><circle cx="12" cy="12" r="7.5" stroke="#34d399" stroke-width="1.8"/><circle cx="12" cy="12" r="2.6" fill="#34d399"/></svg>';
+      const SVG_WORKBUDDY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 3L20.5 7.8V16.2L12 21L3.5 16.2V7.8L12 3Z" stroke="#06b6d4" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 12L11 14.5L15.8 9.6" stroke="#22d3ee" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+      const FALLBACK_WB_CATALOG = [
+        { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', vendor: 'DeepSeek', creditRate: '~0.11x', creditBadge: '省分主力', desc: '极速省分 · 联网搜索/快写/总结首选（实测 ~0.2 积分/次）', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', vendor: 'DeepSeek', creditRate: '~0.5x', creditBadge: '最新推理', desc: '最新 DeepSeek 深度推理旗舰 · 复杂代码与分析', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        { id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', vendor: 'Kimi', creditRate: '~1.2-1.6x', creditBadge: '长文旗舰', desc: '超长上下文理解与多文档深度综合', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        { id: 'kimi-k3.1-pro-highspeed', label: 'Kimi K3.1 Pro 极速', vendor: 'Kimi', creditRate: '~1.6-2.0x', creditBadge: '高倍极速', desc: 'Kimi K3.1 高吞吐极速版 · 响应更快但倍率较高', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        { id: 'glm-5.4', label: 'GLM-5.4', vendor: '智谱', creditRate: '~0.7-1.0x', creditBadge: '中文旗舰', desc: '智谱最新旗舰 · 中文写作与结构化工程均衡', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        { id: 'hy4flash-free', label: '混元 Hy4 Flash (限免)', vendor: '腾讯混元', creditRate: '0x', creditBadge: '0 积分限免', desc: '官方限免零积分消耗 · 日常轻量任务随便跑', featured: true, efforts: ['low', 'medium', 'high'] },
+      ];
+
+      function wbRateClass(rate) {
+        const s = String(rate || '');
+        if (s.startsWith('0x')) return 'rate-free';
+        if (s.includes('0.1')) return 'rate-low';
+        if (s.includes('1.2') || s.includes('1.6') || s.includes('2.0')) return 'rate-high';
+        return 'rate-mid';
+      }
 
       const CHECK_LABELS = {
         authModeIsChatgpt: 'ChatGPT OAuth 登录态',
@@ -1382,6 +1560,7 @@ container holding the app. Specify either width or maxWidth, and either height o
             primary: 'gemini-4-neon-high',
             escalation: 'claude-opus-5-5-high',
             executor: 'codex-plus',
+            webSearch: 'workbuddy:deepseek-v4.1-flash-low',
             autoEscalate: true,
             escalateFailThreshold: 2,
             escalateFileThreshold: 5,
@@ -1390,6 +1569,39 @@ container holding the app. Specify either width or maxWidth, and either height o
         );
         const failThr = Number(roles.escalateFailThreshold) || 2;
         const fileThr = Number(roles.escalateFileThreshold) || 5;
+
+        const extState = snapshot.externalProviders || {
+          vaultPath: '~/.agent-vault/external_providers.json',
+          webTaskProviderId: '',
+          configuredCount: 0,
+          healthyCount: 0,
+          totalCount: 0,
+          providers: [],
+          workbuddy: null,
+        };
+        const extProviders = Array.isArray(extState.providers) ? extState.providers : [];
+        const wbInfo = extState.workbuddy || {
+          installed: false,
+          version: null,
+          defaultModel: 'deepseek-v4-pro',
+          searchModel: 'deepseek-v4.1-flash',
+          defaultEffort: 'medium',
+          modelCatalog: FALLBACK_WB_CATALOG,
+          supportedModels: FALLBACK_WB_CATALOG.map((m) => m.id),
+          supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+          lastPing: null,
+          telemetry: { totalCreditsUsed: 0, totalCalls: 0, lastCreditUsed: null },
+          recentSessions: [],
+        };
+        const wbCatalog = Array.isArray(wbInfo.modelCatalog) && wbInfo.modelCatalog.length > 0
+          ? wbInfo.modelCatalog
+          : FALLBACK_WB_CATALOG;
+        const wbFeatured = wbCatalog.filter((m) => m.featured);
+        const wbExtra = wbCatalog.filter((m) => !m.featured);
+        const wbById = {};
+        wbCatalog.forEach((m) => { wbById[m.id] = m; });
+        const wbDefaultMeta = wbById[wbInfo.defaultModel] || wbFeatured[1] || wbCatalog[0];
+        const wbSearchMeta = wbById[wbInfo.searchModel] || wbFeatured[0] || wbCatalog[0];
 
         const allCodexModels = Array.isArray(cx.models) ? cx.models : [];
         const visibleCodex = allCodexModels.filter((m) => m.visibility !== 'hide' || m.slug === cx.activeModel);
@@ -1440,6 +1652,73 @@ container holding the app. Specify either width or maxWidth, and either height o
         const featuredCodexHtml = featuredCodex.map(renderCodexRow).join('');
         const legacyCodexHtml = legacyCodex.map(renderCodexRow).join('');
 
+        function renderWbModelRow(m) {
+          const isActive = wbInfo.defaultModel === m.id;
+          const isSearch = wbInfo.searchModel === m.id;
+          const rateCls = wbRateClass(m.creditRate);
+          let effortHtml = '';
+          if (isActive) {
+            const levels = Array.isArray(m.efforts) && m.efforts.length > 0
+              ? m.efforts
+              : ['low', 'medium', 'high', 'xhigh', 'max'];
+            effortHtml =
+              '<div class="effort-drawer">' +
+                '<span class="effort-label">思考深度</span>' +
+                levels
+                  .map(
+                    (lv) =>
+                      '<button type="button" class="effort-chip ' +
+                      (wbInfo.defaultEffort === lv ? 'active' : '') +
+                      '" data-wb-main-eff="' + esc(lv) + '"' + (busy ? ' disabled' : '') + '>' +
+                      esc(lv) +
+                      '</button>'
+                  )
+                  .join('') +
+              '</div>';
+          }
+          return (
+            '<div class="model-row clickable ' + (isActive ? 'is-active' : '') + '" data-wb-main-model="' + esc(m.id) + '">' +
+              '<div class="row-left" style="min-width:0;">' +
+                '<span class="brand-icon">' + SVG_WORKBUDDY + '</span>' +
+                '<div style="min-width:0;flex:1;">' +
+                  '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+                    '<span class="row-name">' + esc(m.label) + '</span>' +
+                    (isActive && wbInfo.defaultEffort ? '<span class="row-tier">' + esc(wbInfo.defaultEffort) + '</span>' : '') +
+                    '<span class="pill-tag ' + rateCls + '">' + esc(m.creditRate) + ' 积分</span>' +
+                    '<span class="pill-tag">' + esc(m.creditBadge || m.vendor) + '</span>' +
+                  '</div>' +
+                  '<div class="wb-sub-desc">' + esc(m.desc || m.id) + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="row-right">' +
+                '<button type="button" class="wb-mini-btn ' + (isSearch ? 'is-search' : '') + '" data-wb-set-search="' + esc(m.id) + '" title="设为默认联网搜索模型">' + (isSearch ? '搜索默认 ✓' : '设为搜索') + '</button>' +
+                '<span class="check-mark">' + (isActive ? '✓' : '<span class="chev">›</span>') + '</span>' +
+              '</div>' +
+            '</div>' +
+            effortHtml
+          );
+        }
+
+        const wbFeaturedRowsHtml = wbFeatured.map(renderWbModelRow).join('');
+        const wbExtraRowsHtml = wbExtra.map(renderWbModelRow).join('');
+        const wbDrawerHtml = wbSectionExpanded
+          ? '<div class="wb-fold-body">' +
+              '<div class="wb-legend">' +
+                '<span>积分按 <b>Token × 模型倍率</b> 扣费 · 推荐 0x 限免 / ~0.11x 省分主力跑高频检索</span>' +
+                '<button type="button" class="btn btn-subtle" style="padding:2px 9px;font-size:11px;" id="btn-wb-main-ping"' + (busy ? ' disabled' : '') + '>' + (busy ? '检测中…' : '实测连通') + '</button>' +
+              '</div>' +
+              wbFeaturedRowsHtml +
+              (wbExtra.length > 0
+                ? '<div style="padding:6px 14px;border-top:1px solid rgba(255,255,255,0.04);">' +
+                    '<button type="button" class="dd-more-toggle" id="btn-wb-sec-more">' +
+                      (wbSectionShowAll ? '收起其余 ' + wbExtra.length + ' 款扩展模型 ▴' : '展开其余 ' + wbExtra.length + ' 款扩展模型 ▸') +
+                    '</button>' +
+                  '</div>' +
+                  (wbSectionShowAll ? wbExtraRowsHtml : '')
+                : '') +
+            '</div>'
+          : '';
+
         // Model families & their real supported thinking effort levels (user picks model + effort independently)
         const AGENT_FAMILIES = {
           'gemini-4-hydrogen': { label: 'Gemini 4 Hydrogen', efforts: ['low', 'medium', 'high', 'xhigh'], def: 'high' },
@@ -1451,11 +1730,31 @@ container holding the app. Specify either width or maxWidth, and either height o
           'codex-plus':        { label: 'Codex · ' + (cx.activeModel || 'gpt-6.3-astra'), efforts: [],    def: '' },
           'disabled':          { label: '暂停外部执行',       efforts: [],                                 def: '' },
         };
+        wbCatalog.forEach((m) => {
+          AGENT_FAMILIES['workbuddy:' + m.id] = {
+            label: 'WorkBuddy - ' + m.label,
+            efforts: Array.isArray(m.efforts) && m.efforts.length ? m.efforts : ['low', 'medium', 'high', 'xhigh', 'max'],
+            def: m.id === 'deepseek-v4.1-flash' || m.id === 'hy4flash-free' ? 'low' : 'medium',
+            creditRate: m.creditRate,
+            isWorkbuddy: true,
+          };
+        });
 
         function splitRoleSlug(rawSlug) {
           const s = String(rawSlug || '').trim().toLowerCase();
           if (s === 'flash' || s === 'codex-plus' || s === 'disabled') {
             return { family: s, effort: '' };
+          }
+          if (s.startsWith('workbuddy:')) {
+            const rest = s.slice('workbuddy:'.length);
+            const effMatch = rest.match(/^(.+)-(low|medium|high|xhigh|max)$/);
+            const wbId = effMatch && wbById[effMatch[1]] ? effMatch[1] : (wbById[rest] ? rest : (effMatch ? effMatch[1] : rest));
+            const fam = 'workbuddy:' + wbId;
+            const eff = effMatch && effMatch[1] === wbId ? effMatch[2] : (AGENT_FAMILIES[fam]?.def || 'medium');
+            if (!AGENT_FAMILIES[fam]) {
+              AGENT_FAMILIES[fam] = { label: 'WorkBuddy - ' + wbId, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], def: 'medium', creditRate: '', isWorkbuddy: true };
+            }
+            return { family: fam, effort: eff };
           }
           const m = s.match(/^(gemini-4-hydrogen|gemini-4-neon|gemini-4-carbon|claude-sonnet-5-5|claude-opus-5-5)(?:-(low|medium|high|xhigh))?$/);
           if (m) {
@@ -1482,7 +1781,7 @@ container holding the app. Specify either width or maxWidth, and either height o
           'claude-opus-5-5',
         ];
 
-        // Concrete 4-Slot Hard-Rule Sub-Agent Routing (Model Family + Independent Thinking Effort)
+        // Concrete 5-Slot Hard-Rule Sub-Agent Routing (Gemini / Claude / Codex flat + WorkBuddy collapsible group)
         const roleDefs = [
           {
             key: 'light',
@@ -1508,6 +1807,12 @@ container holding the app. Specify either width or maxWidth, and either height o
             sub: '只用于后端执行、音视频分析与独立找茬，不用于构思',
             families: ['codex-plus', ...STANDARD_FAMILIES, 'disabled'],
           },
+          {
+            key: 'webSearch',
+            title: '联网搜索 / 资料查证 / 网页总结',
+            sub: '默认用 WorkBuddy 省分主力（~0.11x 积分），也可自由切换其他池',
+            families: [...STANDARD_FAMILIES, 'codex-plus', 'disabled'],
+          },
         ];
 
         const rolesHtml = roleDefs
@@ -1517,6 +1822,43 @@ container holding the app. Specify either width or maxWidth, and either height o
             const curLabel = famMeta.label + (parsed.effort ? ' · ' + parsed.effort : '');
             const isOpen = openRoleMenu === rd.key;
             const openUp = idx >= roleDefs.length - 2;
+            const wbIsOpen = wbDropdownExpanded[rd.key] !== undefined ? Boolean(wbDropdownExpanded[rd.key]) : Boolean(famMeta.isWorkbuddy);
+            const wbShowAll = Boolean(wbDropdownShowAll[rd.key]);
+            const wbMenuItems = (wbShowAll ? wbCatalog : wbFeatured)
+              .map((m) => {
+                const famId = 'workbuddy:' + m.id;
+                const sel = parsed.family === famId;
+                const nextSlug = composeRoleSlug(famId, parsed.effort);
+                const rc = wbRateClass(m.creditRate);
+                return (
+                  '<button type="button" class="dd-opt dd-opt-sub' + (sel ? ' is-selected' : '') + '" role="option" aria-selected="' + (sel ? 'true' : 'false') + '" data-dd-key="' + esc(rd.key) + '" data-dd-val="' + esc(nextSlug) + '">' +
+                    '<span class="dd-opt-main">' +
+                      '<span class="dd-opt-name">WorkBuddy - ' + esc(m.label) + '</span>' +
+                      '<span class="dd-rate ' + rc + '">' + esc(m.creditRate) + '</span>' +
+                    '</span>' +
+                    '<span class="dd-opt-check">' + (sel ? '✓' : '') + '</span>' +
+                  '</button>'
+                );
+              })
+              .join('');
+
+            const wbGroupHtml =
+              '<div class="dd-divider"></div>' +
+              '<button type="button" class="dd-group-toggle" data-dd-wb-toggle="' + esc(rd.key) + '">' +
+                '<span style="display:inline-flex;align-items:center;gap:6px;">' + SVG_WORKBUDDY + '<span>WorkBuddy - 会员积分 (' + wbFeatured.length + ' 款精选)</span></span>' +
+                '<span>' + (wbIsOpen ? '▾' : '▸') + '</span>' +
+              '</button>' +
+              (wbIsOpen
+                ? '<div class="dd-sublist">' +
+                    wbMenuItems +
+                    (wbExtra.length > 0
+                      ? '<button type="button" class="dd-more-toggle" data-dd-wb-more="' + esc(rd.key) + '">' +
+                          (wbShowAll ? '收起其余 ' + wbExtra.length + ' 款 ▴' : '展开其余 ' + wbExtra.length + ' 款模型 ▸') +
+                        '</button>'
+                      : '') +
+                  '</div>'
+                : '');
+
             const menuHtml = isOpen
               ? '<div class="dd-menu' + (openUp ? ' dd-up' : '') + '" role="listbox">' +
                   rd.families
@@ -1533,6 +1875,7 @@ container holding the app. Specify either width or maxWidth, and either height o
                       );
                     })
                     .join('') +
+                  wbGroupHtml +
                 '</div>'
               : '';
             const effortBarHtml = famMeta.efforts.length > 0
@@ -1548,6 +1891,9 @@ container holding the app. Specify either width or maxWidth, and either height o
                       );
                     })
                     .join('') +
+                  (famMeta.isWorkbuddy && famMeta.creditRate
+                    ? '<span class="pill-tag ' + wbRateClass(famMeta.creditRate) + '" style="margin-left:auto;">' + esc(famMeta.creditRate) + ' 积分倍率</span>'
+                    : '') +
                 '</div>'
               : '';
             return (
@@ -1621,16 +1967,6 @@ container holding the app. Specify either width or maxWidth, and either height o
             '</div>'
           : '';
 
-        const extState = snapshot.externalProviders || {
-          vaultPath: '~/.agent-vault/external_providers.json',
-          webTaskProviderId: '',
-          configuredCount: 0,
-          healthyCount: 0,
-          totalCount: 0,
-          providers: [],
-        };
-        const extProviders = Array.isArray(extState.providers) ? extState.providers : [];
-
         // ===== SUBPAGE STUDIO: External Official API Pool (Cherry Studio × LobeHub × New API) =====
         if (activeView === 'providers') {
           if (!creatingCustom && !extProviders.some((p) => p.id === selectedProviderId) && extProviders.length > 0) {
@@ -1698,23 +2034,12 @@ container holding the app. Specify either width or maxWidth, and either height o
             .join('');
 
           let bodyHtml = '';
-          const wb = extState.workbuddy || {
-            installed: false,
-            version: null,
-            defaultModel: 'balanced-model',
-            searchModel: 'fast-model',
-            defaultEffort: 'medium',
-            supportedModels: ['default-model', 'fast-model', 'balanced-model', 'primary-model', 'deep-model', 'glm-5.3', 'kimi-k3', 'minimax-m3', 'gpt-5.6-sol', 'gemini-3.5-flash'],
-            supportedEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-            lastPing: null,
-            recentSessions: [],
-          };
+          const wb = wbInfo;
 
           if (activeSubpage === 'workbuddy') {
-            const wbModels = Array.isArray(wb.supportedModels) && wb.supportedModels.length ? wb.supportedModels : ['balanced-model', 'fast-model'];
-            const wbEfforts = Array.isArray(wb.supportedEfforts) && wb.supportedEfforts.length ? wb.supportedEfforts : ['low', 'medium', 'high'];
-            const wbDefaultOpts = wbModels.map((m) => '<option value="' + esc(m) + '"' + (wb.defaultModel === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('');
-            const wbSearchOpts = wbModels.map((m) => '<option value="' + esc(m) + '"' + (wb.searchModel === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('');
+            const wbEfforts = Array.isArray(wb.supportedEfforts) && wb.supportedEfforts.length ? wb.supportedEfforts : ['low', 'medium', 'high', 'xhigh', 'max'];
+            const wbDefaultOpts = wbCatalog.map((m) => '<option value="' + esc(m.id) + '"' + (wb.defaultModel === m.id ? ' selected' : '') + '>' + (m.featured ? '★ ' : '') + esc(m.label) + ' [' + esc(m.creditRate) + ' 积分]</option>').join('');
+            const wbSearchOpts = wbCatalog.map((m) => '<option value="' + esc(m.id) + '"' + (wb.searchModel === m.id ? ' selected' : '') + '>' + (m.featured ? '★ ' : '') + esc(m.label) + ' [' + esc(m.creditRate) + ' 积分]</option>').join('');
             const wbEffortChips = wbEfforts
               .map((lv) => '<button type="button" class="model-chip' + (wb.defaultEffort === lv ? ' active' : '') + '" data-wb-eff="' + esc(lv) + '">' + esc(lv) + '</button>')
               .join('');
@@ -1723,18 +2048,18 @@ container holding the app. Specify either width or maxWidth, and either height o
             const wbStTxt = !wb.installed
               ? '✕ 未检测到官方 codebuddy CLI（运行 npm install -g @tencent-ai/codebuddy-code）'
               : ping?.ok
-                ? '✓ 官方会员后台已连通 · 延迟 ' + (ping.latencyMs ?? '-') + 'ms · 跨重启持久免登录'
+                ? '✓ 官方会员后台已连通 · 延迟 ' + (ping.latencyMs ?? '-') + 'ms' + (ping.creditUsed !== null && ping.creditUsed !== undefined ? ' · 实测消耗 ' + ping.creditUsed + ' 积分' : '') + ' · 跨重启持久免登录'
                 : ping && !ping.ok
                   ? '✕ 检测失败：' + (ping.error || '请检查 /login 登录态')
-                  : '● 已安装官方 WorkBuddy Code CLI v' + (wb.version || '-') + '（走官方 /login 持久登录，点击下方实测连通）';
+                  : '● 已安装官方 WorkBuddy Code CLI v' + (wb.version || '-') + '（走官方 /login 持久登录，点击右侧实测连通）';
             const wbSessHtml = (wb.recentSessions || []).length
               ? (wb.recentSessions || [])
-                  .slice(0, 5)
+                  .slice(0, 6)
                   .map(
                     (s) =>
                       '<div class="rule-row" style="min-height:36px;padding:7px 12px;">' +
                         '<span style="font-size:12px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.title || s.session_id || 'WorkBuddy 会话') + '</span>' +
-                        '<span style="font-size:11px;color:var(--text-3);white-space:nowrap;">' + esc(s.model || '') + (s.duration_ms ? ' · ' + s.duration_ms + 'ms' : '') + '</span>' +
+                        '<span style="font-size:11px;color:var(--text-3);white-space:nowrap;">' + esc(s.model || '') + (s.credit_used !== null && s.credit_used !== undefined ? ' · ' + s.credit_used + '积分' : '') + (s.duration_ms ? ' · ' + s.duration_ms + 'ms' : '') + '</span>' +
                       '</div>'
                   )
                   .join('')
@@ -2050,36 +2375,42 @@ container holding the app. Specify either width or maxWidth, and either height o
           return;
         }
 
-        // Quiet corner dock dots (WorkBuddy teal dot + configured external API dots)
-        const wbInfo = extState.workbuddy || {};
-        const totalCornerActive = extState.configuredCount + (wbInfo.installed ? 1 : 0);
-        const cornerDots =
-          (wbInfo.installed ? '<span class="corner-dot" style="background:#06b6d4" title="WorkBuddy Code 会员 CLI"></span>' : '') +
-          (extProviders.filter((p) => p.hasKey).length > 0
-            ? extProviders.filter((p) => p.hasKey).slice(0, 4)
-            : extProviders.slice(0, 2)
-          )
-            .map((p) => '<span class="corner-dot" style="background:' + esc(p.hasKey ? p.color : '#52525b') + '"></span>')
-            .join('');
+        // Quiet corner dock dots (configured external official API providers)
+        const cornerDots = (extProviders.filter((p) => p.hasKey).length > 0
+          ? extProviders.filter((p) => p.hasKey).slice(0, 4)
+          : extProviders.slice(0, 3)
+        )
+          .map((p) => '<span class="corner-dot" style="background:' + esc(p.hasKey ? p.color : '#52525b') + '"></span>')
+          .join('');
+
+        const wbTele = wbInfo.telemetry || {};
+        const wbPoolMeta = wbInfo.installed
+          ? (wbTele.totalCalls > 0
+              ? '本机已耗 ' + wbTele.totalCreditsUsed + ' 积分 (' + wbTele.totalCalls + '次) · ' + (wbDefaultMeta?.label || wbInfo.defaultModel)
+              : '默认 ' + (wbDefaultMeta?.label || wbInfo.defaultModel) + ' · 搜索 ' + (wbSearchMeta?.label || wbInfo.searchModel))
+          : '未检测到 codebuddy CLI';
+        const wbPoolStatusText = wbInfo.installed
+          ? (wbInfo.lastPing?.ok ? '已连通' : '按倍率扣分')
+          : '未安装';
 
         root.innerHTML =
           '<header class="topbar">' +
             '<div class="topbar-left">' +
               '<h1 class="page-title">Models &amp; Usage</h1>' +
-              '<div class="page-sub">主对话框模型由右上角自选 · 下方控制子 Agent 分工与 Codex 执行模型</div>' +
+              '<div class="page-sub">主对话框模型由右上角自选 · 下方控制子 Agent 分工、Codex 与 WorkBuddy 执行模型</div>' +
             '</div>' +
             '<div class="topbar-actions">' +
-              '<button type="button" class="corner-trigger" id="btn-open-ext-top" title="在独立子页管理 WorkBuddy 会员 CLI 与 DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 混元等官方 API">' +
+              '<button type="button" class="corner-trigger" id="btn-open-ext-top" title="角落独立子页：管理 DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 混元等官网 API">' +
                 '<span class="corner-dots">' + cornerDots + '</span>' +
-                '<span>WorkBuddy &amp; API</span>' +
-                '<span class="corner-badge">' + totalCornerActive + '</span>' +
+                '<span>官网 API 池</span>' +
+                '<span class="corner-badge">' + extState.configuredCount + '</span>' +
               '</button>' +
               '<button type="button" class="btn" id="btn-refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? '同步中…' : '刷新') + '</button>' +
             '</div>' +
           '</header>' +
 
           '<div>' +
-            '<div class="section-head"><span>剩余额度</span><span>三个独立会员配额池</span></div>' +
+            '<div class="section-head"><span>剩余额度</span><span>四个独立会员配额池</span></div>' +
             '<div class="card">' +
               '<div class="pool-row">' +
                 '<div class="pool-left">' +
@@ -2117,6 +2448,18 @@ container holding the app. Specify either width or maxWidth, and either height o
                   '<span class="pool-pct">' + (x5Rem !== null && x5Rem !== undefined ? Math.round(x5Rem) + '%' : '--') + '</span>' +
                 '</div>' +
               '</div>' +
+              '<div class="pool-row clickable" id="row-wb-pool" title="点击展开/收起 WorkBuddy 精选模型与积分倍率">' +
+                '<div class="pool-left">' +
+                  '<span class="brand-icon">' + SVG_WORKBUDDY + '</span>' +
+                  '<span class="pool-name">WorkBuddy</span>' +
+                  '<span class="pill-tag wb-tag">会员积分池' + (wbInfo.version ? ' · v' + esc(wbInfo.version) : '') + '</span>' +
+                '</div>' +
+                '<div class="pool-right">' +
+                  '<span class="pool-meta">' + esc(wbPoolMeta) + '</span>' +
+                  '<span class="pill-tag ' + wbRateClass(wbDefaultMeta?.creditRate) + '">' + esc(wbDefaultMeta?.creditRate || '~0.5x') + '</span>' +
+                  '<span class="pool-pct" style="min-width:auto;font-size:11.5px;color:#22d3ee;">' + esc(wbPoolStatusText) + ' ' + (wbSectionExpanded ? '▴' : '▾') + '</span>' +
+                '</div>' +
+              '</div>' +
             '</div>' +
           '</div>' +
 
@@ -2126,6 +2469,19 @@ container holding the app. Specify either width or maxWidth, and either height o
               rolesHtml +
               '<div class="list-group-header"><span>Codex 默认执行模型与思考深度</span><span>点击切换</span></div>' +
               featuredCodexHtml +
+              '<div class="list-group-header"><span>WorkBuddy 默认执行模型、积分倍率与思考深度</span><span>' + wbFeatured.length + ' 款精选 · 可展开折叠</span></div>' +
+              '<div class="wb-fold-bar" id="btn-wb-fold-bar">' +
+                '<div class="row-left">' +
+                  '<span class="brand-icon">' + SVG_WORKBUDDY + '</span>' +
+                  '<span class="row-name">WorkBuddy - ' + esc(wbDefaultMeta?.label || wbInfo.defaultModel) + '</span>' +
+                  '<span class="row-tier">' + esc(wbInfo.defaultEffort || 'medium') + '</span>' +
+                  '<span class="pill-tag ' + wbRateClass(wbDefaultMeta?.creditRate) + '">' + esc(wbDefaultMeta?.creditRate || '~0.5x') + ' 积分</span>' +
+                '</div>' +
+                '<div class="row-right">' +
+                  '<span style="font-size:11.5px;color:var(--text-2);">' + (wbSectionExpanded ? '收起模型列表 ▴' : '展开选择模型与深度 ▾') + '</span>' +
+                '</div>' +
+              '</div>' +
+              wbDrawerHtml +
             '</div>' +
           '</div>' +
 
@@ -2159,19 +2515,87 @@ container holding the app. Specify either width or maxWidth, and either height o
           '<div class="corner-dock-wrap">' +
             '<button type="button" class="corner-dock" id="btn-open-ext-corner">' +
               '<span class="corner-dots">' + cornerDots + '</span>' +
-              '<span>WorkBuddy 会员 CLI · 扩展官方 API 池（DeepSeek / OpenAI / Kimi / 自定义）</span>' +
-              '<span class="corner-badge">' + (wbInfo.installed ? 'WB ✓ · ' : '') + extState.configuredCount + ' API ↗</span>' +
+              '<span>扩展官网 API 池（DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 自定义）</span>' +
+              '<span class="corner-badge">' + extState.configuredCount + ' 已配 ↗</span>' +
             '</button>' +
           '</div>';
 
         // Bindings
         const openExtSubpage = () => {
           activeView = 'providers';
-          activeSubpage = wbInfo.installed ? 'workbuddy' : 'catalog';
+          activeSubpage = 'catalog';
           render();
         };
         document.getElementById('btn-open-ext-top')?.addEventListener('click', openExtSubpage);
         document.getElementById('btn-open-ext-corner')?.addEventListener('click', openExtSubpage);
+        document.getElementById('row-wb-pool')?.addEventListener('click', () => {
+          wbSectionExpanded = !wbSectionExpanded;
+          render();
+          if (wbSectionExpanded) {
+            document.getElementById('btn-wb-fold-bar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        });
+        document.getElementById('btn-wb-fold-bar')?.addEventListener('click', () => {
+          wbSectionExpanded = !wbSectionExpanded;
+          render();
+        });
+        document.getElementById('btn-wb-sec-more')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          wbSectionShowAll = !wbSectionShowAll;
+          render();
+        });
+        document.getElementById('btn-wb-main-ping')?.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const res = await callTool('workbuddy_ui_ping', {});
+          const p = res?.structuredContent?.lastAction?.ping;
+          showToast(p?.ok ? 'WorkBuddy 已连通 (' + p.latencyMs + 'ms' + (p.creditUsed !== null && p.creditUsed !== undefined ? ' · ' + p.creditUsed + ' 积分' : '') + ')' : '请检查 WorkBuddy 登录态');
+        });
+        document.querySelectorAll('[data-wb-main-model]').forEach((row) => {
+          row.addEventListener('click', async () => {
+            const id = row.getAttribute('data-wb-main-model');
+            if (!id || id === wbInfo.defaultModel) return;
+            await callTool('workbuddy_ui_update_config', { defaultModel: id });
+            showToast('WorkBuddy 默认模型已切换为 ' + (wbById[id]?.label || id));
+          });
+        });
+        document.querySelectorAll('[data-wb-main-eff]').forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const eff = btn.getAttribute('data-wb-main-eff');
+            if (!eff || eff === wbInfo.defaultEffort) return;
+            await callTool('workbuddy_ui_update_config', { defaultEffort: eff });
+            showToast('WorkBuddy 思考深度已设为 ' + eff);
+          });
+        });
+        document.querySelectorAll('[data-wb-set-search]').forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const id = btn.getAttribute('data-wb-set-search');
+            if (!id || id === wbInfo.searchModel) return;
+            await callTool('workbuddy_ui_update_config', { searchModel: id });
+            showToast('WorkBuddy 联网搜索模型已设为 ' + (wbById[id]?.label || id));
+          });
+        });
+        document.querySelectorAll('[data-dd-wb-toggle]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const key = btn.getAttribute('data-dd-wb-toggle');
+            if (!key) return;
+            const curParsed = splitRoleSlug(roles[key]);
+            const curOpen = wbDropdownExpanded[key] !== undefined ? Boolean(wbDropdownExpanded[key]) : Boolean(AGENT_FAMILIES[curParsed.family]?.isWorkbuddy);
+            wbDropdownExpanded[key] = !curOpen;
+            render();
+          });
+        });
+        document.querySelectorAll('[data-dd-wb-more]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const key = btn.getAttribute('data-dd-wb-more');
+            if (!key) return;
+            wbDropdownShowAll[key] = !wbDropdownShowAll[key];
+            render();
+          });
+        });
         document.getElementById('btn-refresh')?.addEventListener('click', async () => {
           await callTool('usage_get_snapshot', { refresh: true });
           showToast('额度与配置已刷新');
