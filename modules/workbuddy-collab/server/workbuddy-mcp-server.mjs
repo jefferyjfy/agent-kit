@@ -1,0 +1,587 @@
+#!/usr/bin/env node
+/**
+ * workbuddy-mcp-server.mjs — Official WorkBuddy Code (@tencent-ai/codebuddy-code) CLI MCP Bridge
+ *
+ * Strictly invokes the user's officially installed `codebuddy` CLI (`--print --output-format json`)
+ * using the user's official `/login` session. Zero reverse-proxy, zero credential extraction.
+ *
+ * Tools:
+ *   - workbuddy_status     : Check official CLI path, version, default model, and recent sessions
+ *   - workbuddy_ask        : Dispatch a task to WorkBuddy Code CLI (with persistent slot reuse & modes)
+ *   - workbuddy_reply      : Continue an existing WorkBuddy session_id via --resume
+ *   - workbuddy_search     : Fast web search & synthesis offload using WorkBuddy's membership quota
+ *   - workbuddy_set_model  : Persist default WorkBuddy model and reasoning effort
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PLUGIN_ROOT = path.resolve(__dirname, '..');
+const STATE_DIR = path.join(PLUGIN_ROOT, '.state');
+const CONFIG_FILE = path.join(STATE_DIR, 'workbuddy_config.json');
+const SESSIONS_FILE = path.join(STATE_DIR, 'workbuddy_sessions.json');
+
+const SUPPORTED_MODELS = [
+  'default-model',
+  'fast-model',
+  'balanced-model',
+  'primary-model',
+  'deep-model',
+  'gpt-5.6-sol',
+  'gpt-5.6-terra',
+  'gpt-5.6-luna',
+  'gpt-5.5',
+  'gpt-5.4',
+  'gpt-5.3-codex',
+  'gemini-3.5-flash',
+  'glm-5.3',
+  'glm-5.2',
+  'kimi-k3',
+  'kimi-k2.6',
+  'minimax-m3',
+];
+
+const SUPPORTED_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+const STRIPPED_EXTERNAL_KEY_VARS = [
+  'OPENAI_API_KEY',
+  'OPENAI_BASE_URL',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_BASE_URL',
+  'GEMINI_API_KEY',
+  'DEEPSEEK_API_KEY',
+];
+
+function ensureStateDir() {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+}
+
+function loadConfig() {
+  const defaults = {
+    defaultModel: 'balanced-model',
+    searchModel: 'fast-model',
+    defaultEffort: 'medium',
+  };
+  try {
+    if (!fs.existsSync(CONFIG_FILE)) return defaults;
+    const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    return { ...defaults, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveConfig(patch) {
+  ensureStateDir();
+  const next = { ...loadConfig(), ...patch, updatedAt: new Date().toISOString() };
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  return next;
+}
+
+function loadSessions() {
+  try {
+    if (!fs.existsSync(SESSIONS_FILE)) return { slots: {}, recent: [] };
+    const parsed = JSON.parse(fs.readFileSync(SESSIONS_FILE, 'utf8'));
+    return {
+      slots: parsed?.slots && typeof parsed.slots === 'object' ? parsed.slots : {},
+      recent: Array.isArray(parsed?.recent) ? parsed.recent : [],
+    };
+  } catch {
+    return { slots: {}, recent: [] };
+  }
+}
+
+function saveSessions(data) {
+  ensureStateDir();
+  const trimmed = {
+    slots: data.slots || {},
+    recent: (data.recent || []).slice(0, 25),
+  };
+  fs.writeFileSync(SESSIONS_FILE, JSON.stringify(trimmed, null, 2) + '\n', 'utf8');
+}
+
+function discoverOfficialCodebuddyBinary() {
+  // 1. Direct Node entrypoint inside global npm prefix on Windows (avoids cmd.exe quoting quirks & window flashes)
+  if (process.platform === 'win32') {
+    const candidates = [
+      process.env.APPDATA
+        ? path.join(process.env.APPDATA, 'npm', 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy')
+        : null,
+      path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy'),
+    ].filter(Boolean);
+    for (const scriptPath of candidates) {
+      if (fs.existsSync(scriptPath)) {
+        return { kind: 'node-script', command: process.execPath, prefixArgs: [scriptPath], displayPath: scriptPath };
+      }
+    }
+  }
+
+  // 2. Standard PATH lookup (macOS / Linux / Windows native install)
+  try {
+    const finder = process.platform === 'win32' ? 'where.exe' : 'which';
+    const out = execFileSync(finder, ['codebuddy'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
+    const first = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+    if (first) {
+      return { kind: 'binary', command: first, prefixArgs: [], displayPath: first };
+    }
+  } catch {
+    // not found on PATH
+  }
+  return null;
+}
+
+function buildCleanEnv() {
+  const env = { ...process.env };
+  for (const k of STRIPPED_EXTERNAL_KEY_VARS) {
+    delete env[k];
+  }
+  env.NO_COLOR = '1';
+  return env;
+}
+
+function probeVersion(bin) {
+  if (!bin) return null;
+  try {
+    const out = execFileSync(bin.command, [...bin.prefixArgs, '--version'], {
+      encoding: 'utf8',
+      timeout: 8000,
+      windowsHide: true,
+      env: buildCleanEnv(),
+    });
+    return out.trim().split(/\r?\n/).pop() || null;
+  } catch {
+    return null;
+  }
+}
+
+function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, jsonSchema, maxTurns, timeoutSeconds }) {
+  return new Promise((resolve, reject) => {
+    const bin = discoverOfficialCodebuddyBinary();
+    if (!bin) {
+      reject(
+        new Error(
+          '未检测到官方 WorkBuddy Code CLI（codebuddy）。请先运行: npm install -g @tencent-ai/codebuddy-code，然后执行 codebuddy 完成官方 /login 登录。'
+        )
+      );
+      return;
+    }
+
+    const cliArgs = [...bin.prefixArgs, '-p', '--output-format', 'json'];
+    if (model) cliArgs.push('--model', model);
+    if (effort && SUPPORTED_EFFORTS.includes(effort)) cliArgs.push('--effort', effort);
+    if (resumeSessionId) cliArgs.push('--resume', resumeSessionId);
+    if (jsonSchema) {
+      cliArgs.push('--json-schema', typeof jsonSchema === 'string' ? jsonSchema : JSON.stringify(jsonSchema));
+    }
+    if (Number.isInteger(maxTurns) && maxTurns > 0) {
+      cliArgs.push('--max-turns', String(maxTurns));
+    }
+
+    // Mode-scoped official tool permissions (safe defaults)
+    const m = String(mode || 'read_only').toLowerCase();
+    if (m === 'pure_llm') {
+      cliArgs.push('--tools', '', '--permission-mode', 'dontAsk');
+    } else if (m === 'web_search') {
+      cliArgs.push('--tools', 'WebSearch,WebFetch', '--permission-mode', 'dontAsk');
+    } else if (m === 'workspace_write') {
+      cliArgs.push('--permission-mode', 'acceptEdits');
+    } else {
+      // read_only default
+      cliArgs.push('--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--permission-mode', 'dontAsk');
+    }
+
+    cliArgs.push(String(prompt || ''));
+
+    const workDir = cwd && fs.existsSync(cwd) ? cwd : process.cwd();
+    const child = spawn(bin.command, cliArgs, {
+      cwd: workDir,
+      env: buildCleanEnv(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+
+    let stdout = '';
+    let stderr = '';
+    const limitMs = Math.max(15, Math.min(240, Number(timeoutSeconds) || 120)) * 1000;
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      reject(new Error(`WorkBuddy CLI timed out after ${Math.round(limitMs / 1000)}s`));
+    }, limitMs);
+
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const rawOut = stdout.trim();
+      const rawErr = stderr.trim();
+      const combined = `${rawOut}\n${rawErr}`;
+
+      if (/Authentication required|Please use \/login|not logged in/i.test(combined)) {
+        reject(
+          new Error(
+            'WorkBuddy Code CLI 尚未登录官方账号。请在终端运行 `codebuddy` 并输入 `/login` 完成一次性官方扫码/账号登录，登录后后台桥接将永久免重复授权！'
+          )
+        );
+        return;
+      }
+
+      // Parse JSON output from `codebuddy -p --output-format json`
+      let parsed = null;
+      try {
+        parsed = JSON.parse(rawOut);
+      } catch {
+        // Fallback: try parsing last JSON line/object
+        const idx = rawOut.lastIndexOf('{');
+        if (idx >= 0) {
+          try {
+            parsed = JSON.parse(rawOut.slice(idx));
+          } catch {}
+        }
+      }
+
+      const resultObj = Array.isArray(parsed)
+        ? [...parsed].reverse().find((x) => x && x.type === 'result') || parsed[parsed.length - 1]
+        : parsed;
+
+      if (resultObj && typeof resultObj === 'object') {
+        const text = String(resultObj.result ?? resultObj.text ?? '').trim();
+        const isAuthEmpty =
+          !text &&
+          resultObj.duration_api_ms === 0 &&
+          (!resultObj.usage || (resultObj.usage.input_tokens === 0 && resultObj.usage.output_tokens === 0));
+        if (isAuthEmpty) {
+          reject(
+            new Error(
+              'WorkBuddy Code CLI 返回空结果且未发起模型请求（大概率尚未完成官方 `/login` 登录）。请在终端运行 `codebuddy` 并执行 `/login` 登录你的 WorkBuddy 会员账号后再试。'
+            )
+          );
+          return;
+        }
+        resolve({
+          exitCode: code ?? 0,
+          isError: Boolean(resultObj.is_error || (code && code !== 0)),
+          text: text || rawOut || rawErr,
+          sessionId: resultObj.session_id || resumeSessionId || '',
+          durationMs: resultObj.duration_ms ?? null,
+          usage: resultObj.usage || null,
+          numTurns: resultObj.num_turns ?? 1,
+        });
+        return;
+      }
+
+      if (code && code !== 0) {
+        reject(new Error(`WorkBuddy CLI exited with ${code}: ${(rawErr || rawOut).slice(0, 400)}`));
+        return;
+      }
+      resolve({
+        exitCode: 0,
+        isError: false,
+        text: rawOut || rawErr,
+        sessionId: resumeSessionId || '',
+        durationMs: null,
+        usage: null,
+        numTurns: 1,
+      });
+    });
+  });
+}
+
+const TOOLS = [
+  {
+    name: 'workbuddy_status',
+    description:
+      'Inspect official WorkBuddy Code CLI (@tencent-ai/codebuddy-code) installation, version, configured default models, and recent background sessions.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'workbuddy_ask',
+    description:
+      'Delegate a task in the background to the official local WorkBuddy Code CLI (using your own logged-in WorkBuddy membership, zero reverse-proxy). Supports persistent slot session reuse, model selection, and safe tool modes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: 'Prompt / Task Contract to send to WorkBuddy Code CLI.' },
+        cwd: { type: 'string', description: 'Optional working directory.' },
+        model: {
+          type: 'string',
+          description: `Optional WorkBuddy model (${SUPPORTED_MODELS.join(', ')}).`,
+        },
+        effort: {
+          type: 'string',
+          enum: SUPPORTED_EFFORTS,
+          description: 'Optional reasoning effort level.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['read_only', 'web_search', 'pure_llm', 'workspace_write'],
+          description: 'Tool permission mode (default: read_only).',
+        },
+        slot: {
+          type: 'string',
+          description: 'Optional persistent slot name (e.g. "web-research", "helper") to resume warm WorkBuddy sessions up to max_turns.',
+        },
+        fresh: { type: 'boolean', description: 'Force a brand-new session instead of reusing slot.' },
+        max_turns: { type: 'number', description: 'Max slot reuse turns before auto-rotating (default 6).' },
+        json_schema: { type: 'object', description: 'Optional JSON Schema for structured output.' },
+        timeout_seconds: { type: 'number', description: 'Timeout in seconds (default 120).' },
+        title: { type: 'string', description: 'Short task title for session history.' },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'workbuddy_reply',
+    description: 'Continue an existing WorkBuddy Code CLI background session by session_id (--resume).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        session_id: { type: 'string', description: 'Existing WorkBuddy session_id.' },
+        prompt: { type: 'string', description: 'Follow-up message.' },
+        cwd: { type: 'string' },
+        model: { type: 'string' },
+        effort: { type: 'string', enum: SUPPORTED_EFFORTS },
+        mode: { type: 'string', enum: ['read_only', 'web_search', 'pure_llm', 'workspace_write'] },
+        timeout_seconds: { type: 'number' },
+      },
+      required: ['session_id', 'prompt'],
+    },
+  },
+  {
+    name: 'workbuddy_search',
+    description:
+      'Offload online web search, documentation lookup, and synthesis directly to your WorkBuddy Code membership in read-only WebSearch/WebFetch mode.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search topic, question, or research brief.' },
+        model: { type: 'string', description: 'Optional model override (defaults to configured searchModel, e.g. fast-model or kimi-k3).' },
+        timeout_seconds: { type: 'number' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'workbuddy_set_model',
+    description: 'Set default WorkBuddy Code CLI model, web-search model, and reasoning effort.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        default_model: { type: 'string' },
+        search_model: { type: 'string' },
+        default_effort: { type: 'string', enum: SUPPORTED_EFFORTS },
+      },
+    },
+  },
+];
+
+function send(msg) {
+  process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+function toolResult(text, structuredContent, isError = false) {
+  const res = { content: [{ type: 'text', text }], isError };
+  if (structuredContent && typeof structuredContent === 'object') {
+    res.structuredContent = structuredContent;
+  }
+  return res;
+}
+
+async function handleTool(name, args) {
+  const a = args && typeof args === 'object' ? args : {};
+  const cfg = loadConfig();
+
+  if (name === 'workbuddy_status') {
+    const bin = discoverOfficialCodebuddyBinary();
+    const version = probeVersion(bin);
+    const sessions = loadSessions();
+    const info = {
+      installed: Boolean(bin),
+      binaryPath: bin?.displayPath || null,
+      version,
+      config: cfg,
+      supportedModels: SUPPORTED_MODELS,
+      activeSlots: Object.keys(sessions.slots).length,
+      recentSessions: sessions.recent.slice(0, 6),
+    };
+    const lines = [
+      `WorkBuddy Code CLI 官方桥接状态`,
+      `• 安装状态: ${bin ? `已安装 (${version || 'unknown'})` : '未找到 (运行 npm install -g @tencent-ai/codebuddy-code)'}`,
+      `• 官方入口: ${bin?.displayPath || 'n/a'}`,
+      `• 默认模型: ${cfg.defaultModel} · 联网搜索模型: ${cfg.searchModel} · 推理档位: ${cfg.defaultEffort}`,
+      `• 支持模型: ${SUPPORTED_MODELS.join(', ')}`,
+      `• 登录提示: 首次使用请在终端执行 \`codebuddy\` → \`/login\` 完成官方会员登录。`,
+    ];
+    return toolResult(lines.join('\n'), info, false);
+  }
+
+  if (name === 'workbuddy_set_model') {
+    const patch = {};
+    if (typeof a.default_model === 'string' && a.default_model.trim()) patch.defaultModel = a.default_model.trim();
+    if (typeof a.search_model === 'string' && a.search_model.trim()) patch.searchModel = a.search_model.trim();
+    if (typeof a.default_effort === 'string' && SUPPORTED_EFFORTS.includes(a.default_effort)) {
+      patch.defaultEffort = a.default_effort;
+    }
+    const updated = saveConfig(patch);
+    return toolResult(`WorkBuddy 默认配置已更新: ${JSON.stringify(updated)}`, updated, false);
+  }
+
+  if (name === 'workbuddy_search') {
+    const query = String(a.query || '').trim();
+    if (!query) return toolResult('workbuddy_search: 缺少 query 参数', null, true);
+    const model = String(a.model || cfg.searchModel || 'fast-model').trim();
+    const searchPrompt = [
+      '请使用官方联网搜索/网页抓取工具完成以下检索与整理任务，返回简洁、有来源 URL 支撑的结构化中文结论（严禁编造链接）：',
+      '',
+      query,
+    ].join('\n');
+    const out = await runCodebuddyCli({
+      prompt: searchPrompt,
+      model,
+      effort: 'low',
+      mode: 'web_search',
+      timeoutSeconds: a.timeout_seconds || 120,
+    });
+    const sessions = loadSessions();
+    sessions.recent.unshift({
+      session_id: out.sessionId,
+      title: `Search: ${query.slice(0, 50)}`,
+      model,
+      mode: 'web_search',
+      duration_ms: out.durationMs,
+      updated_at: new Date().toISOString(),
+    });
+    saveSessions(sessions);
+    return toolResult(
+      `[WorkBuddy Search · ${model}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]\n\n${out.text}`,
+      out,
+      out.isError
+    );
+  }
+
+  if (name === 'workbuddy_ask' || name === 'workbuddy_reply') {
+    const prompt = String(a.prompt || '').trim();
+    if (!prompt) return toolResult(`${name}: 缺少 prompt 参数`, null, true);
+    const model = String(a.model || cfg.defaultModel || 'balanced-model').trim();
+    const effort = String(a.effort || cfg.defaultEffort || 'medium').trim();
+    const mode = String(a.mode || 'read_only').trim();
+    const maxSlotTurns = Number(a.max_turns) || 6;
+
+    const sessions = loadSessions();
+    let resumeId = name === 'workbuddy_reply' ? String(a.session_id || '').trim() : '';
+    const slotName = typeof a.slot === 'string' ? a.slot.trim().toLowerCase() : '';
+    const slotKey = slotName ? `${a.cwd || process.cwd()}::${slotName}::${mode}` : '';
+
+    if (name === 'workbuddy_ask' && slotKey && !a.fresh) {
+      const prev = sessions.slots[slotKey];
+      if (prev && prev.session_id && (prev.turns || 0) < maxSlotTurns) {
+        resumeId = prev.session_id;
+      }
+    }
+
+    const out = await runCodebuddyCli({
+      prompt,
+      cwd: a.cwd,
+      model,
+      effort,
+      mode,
+      resumeSessionId: resumeId || undefined,
+      jsonSchema: a.json_schema,
+      timeoutSeconds: a.timeout_seconds || 150,
+    });
+
+    const nowIso = new Date().toISOString();
+    if (slotKey && out.sessionId) {
+      const prevTurns = resumeId && sessions.slots[slotKey]?.session_id === resumeId ? sessions.slots[slotKey].turns || 0 : 0;
+      sessions.slots[slotKey] = {
+        session_id: out.sessionId,
+        model,
+        mode,
+        turns: prevTurns + 1,
+        updated_at: nowIso,
+      };
+    }
+    if (out.sessionId) {
+      sessions.recent = sessions.recent.filter((r) => r.session_id !== out.sessionId);
+      sessions.recent.unshift({
+        session_id: out.sessionId,
+        title: String(a.title || prompt.slice(0, 56)),
+        model,
+        mode,
+        duration_ms: out.durationMs,
+        updated_at: nowIso,
+      });
+      saveSessions(sessions);
+    }
+
+    const header = `[WorkBuddy Code · ${model} · ${mode}${out.sessionId ? ` · session=${out.sessionId.slice(0, 8)}` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]`;
+    return toolResult(`${header}\n\n${out.text}`, out, out.isError);
+  }
+
+  return toolResult(`Unknown tool: ${name}`, null, true);
+}
+
+async function handleRequest(req) {
+  if (!req || typeof req !== 'object') return;
+  const { id, method, params } = req;
+  if (id === undefined || id === null) return;
+
+  try {
+    if (method === 'initialize') {
+      send({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: params?.protocolVersion || '2025-03-26',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'workbuddy-bridge', version: '1.0.0' },
+        },
+      });
+      return;
+    }
+    if (method === 'ping') {
+      send({ jsonrpc: '2.0', id, result: {} });
+      return;
+    }
+    if (method === 'tools/list') {
+      send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+      return;
+    }
+    if (method === 'tools/call') {
+      const result = await handleTool(params?.name, params?.arguments || {});
+      send({ jsonrpc: '2.0', id, result });
+      return;
+    }
+    send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
+  } catch (err) {
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: toolResult(`WorkBuddy Bridge 错误: ${err?.message || String(err)}`, null, true),
+    });
+  }
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+let queue = Promise.resolve();
+rl.on('line', (line) => {
+  const t = line.trim();
+  if (!t) return;
+  let req;
+  try {
+    req = JSON.parse(t);
+  } catch {
+    return;
+  }
+  queue = queue.then(() => handleRequest(req));
+});

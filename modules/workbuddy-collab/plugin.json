@@ -1,0 +1,6 @@
+{
+  "name": "workbuddy-collab",
+  "version": "1.0.0",
+  "description": "Official WorkBuddy Code (@tencent-ai/codebuddy-code) CLI background MCP bridge for Antigravity, Codex, Pi, and Claude Code. Zero reverse-proxy, zero credential scraping — strictly invokes the official local CLI with persistent slot reuse and web search offload.",
+  "author": "jefferyjfy"
+}

@@ -109,6 +109,26 @@
       "rules": ["rules/AGENTS.md"]
     },
     {
+      "id": "workbuddy-collab",
+      "name": "WorkBuddy Code Official CLI Bridge",
+      "category": "hybrid",
+      "description": "Official background MCP bridge for Tencent WorkBuddy Code CLI (@tencent-ai/codebuddy-code) with persistent slot reuse and web-search offload. Uses official /login session (zero reverse-proxy).",
+      "targets": ["antigravity", "codex", "pi", "claude", "cursor"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "workbuddy-collab" },
+      "templates": [
+        { "from": "mcp_config.template.json", "to": "mcp_config.json" }
+      ],
+      "mcpServers": {
+        "workbuddy-bridge": {
+          "command": "node",
+          "args": ["{{MODULE_DIR}}/server/workbuddy-mcp-server.mjs"]
+        }
+      },
+      "skills": ["skills/workbuddy-collaboration"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
       "id": "plan-and-execute",
       "name": "Plan & Execute v3.0 (Todo HUD, Models Usage & Tri-Model Cockpit)",
       "category": "plugin",

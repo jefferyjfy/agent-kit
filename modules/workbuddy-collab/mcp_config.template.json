@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "workbuddy-bridge": {
+      "command": "node",
+      "args": [
+        "{{MODULE_DIR_JSON}}/server/workbuddy-mcp-server.mjs"
+      ]
+    }
+  }
+}
