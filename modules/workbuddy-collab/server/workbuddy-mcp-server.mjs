@@ -141,6 +141,9 @@ function buildCleanEnv() {
     delete env[k];
   }
   env.NO_COLOR = '1';
+  // Prevent background auto-updater from swapping npm files mid-command
+  env.DISABLE_AUTOUPDATER = '1';
+  env.CODEBUDDY_DISABLE_AUTOUPDATE = '1';
   return env;
 }
 

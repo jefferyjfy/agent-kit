@@ -1005,6 +1005,27 @@ const USAGE_TOOLS = [
     _meta: APP_ONLY_META,
   },
   {
+    name: 'workbuddy_ui_update_config',
+    title: 'Update WorkBuddy Code CLI default models (app-only)',
+    description: 'App-only: persist WorkBuddy defaultModel, searchModel, and defaultEffort from Models & Usage UI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        defaultModel: { type: 'string' },
+        searchModel: { type: 'string' },
+        defaultEffort: { type: 'string' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'workbuddy_ui_ping',
+    title: 'Ping official WorkBuddy Code CLI login & latency (app-only)',
+    description: 'App-only: run a fast live connectivity test against the official WorkBuddy Code CLI.',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: APP_ONLY_META,
+  },
+  {
     name: 'external_model_ask',
     title: 'Call configured external official API provider',
     description:
@@ -1283,6 +1304,34 @@ async function handleUsageTool(name, args) {
           externalProviders: state,
           lastAction: { type: 'external_provider_set_route', ok: true, providerId: state.webTaskProviderId },
         }
+      );
+    }
+
+    if (name === 'workbuddy_ui_update_config') {
+      const ext = await loadExternalProviders();
+      const state = ext.updateWorkbuddyConfig(a);
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`WorkBuddy 默认配置已更新。`, {
+        ...snap,
+        externalProviders: state,
+        lastAction: { type: 'workbuddy_ui_update_config', ok: true },
+      });
+    }
+
+    if (name === 'workbuddy_ui_ping') {
+      const ext = await loadExternalProviders();
+      const res = await ext.pingWorkbuddyLive();
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(
+        res.ping.ok
+          ? `WorkBuddy 后台桥接连通正常（${res.ping.latencyMs}ms）`
+          : `WorkBuddy 连通检测未通过：${res.ping.error}`,
+        {
+          ...snap,
+          externalProviders: res.state,
+          lastAction: { type: 'workbuddy_ui_ping', ok: res.ping.ok, ping: res.ping },
+        },
+        false
       );
     }
 

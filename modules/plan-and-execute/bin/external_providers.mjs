@@ -14,6 +14,30 @@ import { execFileSync } from 'node:child_process';
 
 const VAULT_DIR = path.join(os.homedir(), '.agent-vault');
 const VAULT_FILE = path.join(VAULT_DIR, 'external_providers.json');
+const WORKBUDDY_STATE_DIR = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'workbuddy-collab', '.state');
+const WORKBUDDY_CONFIG_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_config.json');
+const WORKBUDDY_SESSIONS_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_sessions.json');
+
+export const WORKBUDDY_MODELS = [
+  'default-model',
+  'fast-model',
+  'balanced-model',
+  'primary-model',
+  'deep-model',
+  'gpt-5.6-sol',
+  'gpt-5.6-terra',
+  'gpt-5.6-luna',
+  'gpt-5.5',
+  'gpt-5.4',
+  'gpt-5.3-codex',
+  'gemini-3.5-flash',
+  'glm-5.3',
+  'glm-5.2',
+  'kimi-k3',
+  'kimi-k2.6',
+  'minimax-m3',
+];
+export const WORKBUDDY_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 export const BUILTIN_PROVIDERS = [
   {
@@ -284,6 +308,7 @@ export function getExternalProvidersPublic() {
     healthyCount: healthy.length,
     totalCount: providers.length,
     providers,
+    workbuddy: getWorkbuddyPublicStatus(),
   };
 }
 
@@ -377,7 +402,7 @@ export function deleteExternalProvider(id) {
 export function setWebTaskProvider(providerId) {
   const cleanId = String(providerId || '').trim().toLowerCase();
   const store = readVaultStore();
-  if (cleanId) {
+  if (cleanId && cleanId !== 'workbuddy-cli') {
     const rec = getAllInternalProviders(store).find((p) => p.id === cleanId);
     if (!rec || !rec.hasKey) {
       throw new Error(`厂商 "${cleanId}" 尚未配置有效 API Key，无法设为默认辅助路由`);
@@ -386,6 +411,162 @@ export function setWebTaskProvider(providerId) {
   store.webTaskProviderId = cleanId;
   writeVaultStore(store);
   return getExternalProvidersPublic();
+}
+
+// ===== Official WorkBuddy Code CLI Status & Model Switcher (Zero Credential Read) =====
+function discoverWorkbuddyCli() {
+  if (process.platform === 'win32') {
+    const candidates = [
+      process.env.APPDATA
+        ? path.join(process.env.APPDATA, 'npm', 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy')
+        : null,
+      path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy'),
+    ].filter(Boolean);
+    for (const scriptPath of candidates) {
+      if (fs.existsSync(scriptPath)) {
+        return { command: process.execPath, prefixArgs: [scriptPath], displayPath: scriptPath };
+      }
+    }
+  }
+  try {
+    const finder = process.platform === 'win32' ? 'where.exe' : 'which';
+    const out = execFileSync(finder, ['codebuddy'], { encoding: 'utf8', timeout: 2500, windowsHide: true });
+    const first = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+    if (first) return { command: first, prefixArgs: [], displayPath: first };
+  } catch {
+    // not installed
+  }
+  return null;
+}
+
+function readWorkbuddyConfigFile() {
+  const def = {
+    defaultModel: 'balanced-model',
+    searchModel: 'fast-model',
+    defaultEffort: 'medium',
+    lastPing: null,
+  };
+  try {
+    if (!fs.existsSync(WORKBUDDY_CONFIG_FILE)) return def;
+    const parsed = JSON.parse(fs.readFileSync(WORKBUDDY_CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    return { ...def, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+  } catch {
+    return def;
+  }
+}
+
+function readWorkbuddyRecentSessions() {
+  try {
+    if (!fs.existsSync(WORKBUDDY_SESSIONS_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(WORKBUDDY_SESSIONS_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    return Array.isArray(parsed?.recent) ? parsed.recent.slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+let wbVersionCache = { at: 0, version: null, binaryPath: null };
+export function getWorkbuddyPublicStatus() {
+  const bin = discoverWorkbuddyCli();
+  const cfg = readWorkbuddyConfigFile();
+  const now = Date.now();
+  let version = wbVersionCache.version;
+  if (bin && (wbVersionCache.binaryPath !== bin.displayPath || now - wbVersionCache.at > 60000)) {
+    try {
+      const pkgPath = path.resolve(path.dirname(bin.displayPath), '..', 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+        version = pkg.version || null;
+      }
+    } catch {
+      version = null;
+    }
+    wbVersionCache = { at: now, version, binaryPath: bin.displayPath };
+  }
+  return {
+    installed: Boolean(bin),
+    version: bin ? version : null,
+    defaultModel: cfg.defaultModel,
+    searchModel: cfg.searchModel,
+    defaultEffort: cfg.defaultEffort,
+    supportedModels: WORKBUDDY_MODELS,
+    supportedEfforts: WORKBUDDY_EFFORTS,
+    lastPing: cfg.lastPing || null,
+    recentSessions: readWorkbuddyRecentSessions(),
+  };
+}
+
+export function updateWorkbuddyConfig(patch) {
+  const p = patch && typeof patch === 'object' ? patch : {};
+  fs.mkdirSync(WORKBUDDY_STATE_DIR, { recursive: true });
+  const prev = readWorkbuddyConfigFile();
+  const next = { ...prev };
+  if (typeof p.defaultModel === 'string' && p.defaultModel.trim()) next.defaultModel = p.defaultModel.trim();
+  if (typeof p.searchModel === 'string' && p.searchModel.trim()) next.searchModel = p.searchModel.trim();
+  if (typeof p.defaultEffort === 'string' && WORKBUDDY_EFFORTS.includes(p.defaultEffort)) {
+    next.defaultEffort = p.defaultEffort;
+  }
+  next.updatedAt = new Date().toISOString();
+  fs.writeFileSync(WORKBUDDY_CONFIG_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  return getExternalProvidersPublic();
+}
+
+export async function pingWorkbuddyLive() {
+  const bin = discoverWorkbuddyCli();
+  fs.mkdirSync(WORKBUDDY_STATE_DIR, { recursive: true });
+  const prev = readWorkbuddyConfigFile();
+  if (!bin) {
+    const lastPing = {
+      ok: false,
+      needsLogin: false,
+      latencyMs: null,
+      checkedAt: new Date().toISOString(),
+      error: '未检测到官方 codebuddy CLI（请运行 npm install -g @tencent-ai/codebuddy-code）',
+    };
+    fs.writeFileSync(WORKBUDDY_CONFIG_FILE, JSON.stringify({ ...prev, lastPing }, null, 2) + '\n', 'utf8');
+    return { ping: lastPing, state: getExternalProvidersPublic() };
+  }
+
+  const t0 = Date.now();
+  const env = { ...process.env, NO_COLOR: '1', DISABLE_AUTOUPDATER: '1', CODEBUDDY_DISABLE_AUTOUPDATE: '1' };
+  for (const k of ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY']) delete env[k];
+
+  let lastPing;
+  try {
+    const out = execFileSync(
+      bin.command,
+      [...bin.prefixArgs, '-p', '--output-format', 'json', '--model', 'fast-model', '--tools', '', '--permission-mode', 'dontAsk', '只回复两个字：正常'],
+      { encoding: 'utf8', timeout: 25000, windowsHide: true, env }
+    ).trim();
+    const latencyMs = Date.now() - t0;
+    if (/Authentication required|Please use \/login/i.test(out)) {
+      lastPing = { ok: false, needsLogin: true, latencyMs, checkedAt: new Date().toISOString(), error: '需在终端运行 codebuddy → /login 完成官方会员登录' };
+    } else {
+      let text = '';
+      try {
+        const parsed = JSON.parse(out);
+        const obj = Array.isArray(parsed) ? [...parsed].reverse().find((x) => x?.type === 'result') : parsed;
+        text = String(obj?.result || '').trim();
+        if (!text && obj?.duration_api_ms === 0) {
+          throw new Error('AUTH_REQUIRED');
+        }
+      } catch (e) {
+        if (String(e?.message) === 'AUTH_REQUIRED') {
+          lastPing = { ok: false, needsLogin: true, latencyMs, checkedAt: new Date().toISOString(), error: '尚未登录官方账号（终端执行 codebuddy → /login）' };
+        }
+      }
+      if (!lastPing) {
+        lastPing = { ok: true, needsLogin: false, latencyMs, checkedAt: new Date().toISOString(), replyPreview: text.slice(0, 40) || 'OK', error: '' };
+      }
+    }
+  } catch (err) {
+    const msg = String(err?.stderr || err?.stdout || err?.message || err).trim().slice(0, 180);
+    const needsLogin = /Authentication required|\/login/i.test(msg);
+    lastPing = { ok: false, needsLogin, latencyMs: Date.now() - t0, checkedAt: new Date().toISOString(), error: msg };
+  }
+
+  fs.writeFileSync(WORKBUDDY_CONFIG_FILE, JSON.stringify({ ...prev, lastPing }, null, 2) + '\n', 'utf8');
+  return { ping: lastPing, state: getExternalProvidersPublic() };
 }
 
 async function fetchJsonWithTimeout(url, init, timeoutMs = 9000) {

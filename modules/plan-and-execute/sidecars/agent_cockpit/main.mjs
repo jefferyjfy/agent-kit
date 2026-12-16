@@ -815,6 +815,26 @@ app.api('/api/external-providers/route', async (data) => {
   }
 }, 'POST');
 
+app.api('/api/workbuddy/config', async (data) => {
+  try {
+    const ext = await loadExtProvMod();
+    const state = ext.updateWorkbuddyConfig(data || {});
+    return { ok: true, externalProviders: state };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/workbuddy/ping', async () => {
+  try {
+    const ext = await loadExtProvMod();
+    const res = await ext.pingWorkbuddyLive();
+    return { ok: true, ping: res.ping, externalProviders: res.state };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
 // Keep .state/usage_snapshot.json fresh for the HUD / MCP App even when the UI is hidden.
 const usageKeepAlive = setInterval(() => {
   refreshUsage();

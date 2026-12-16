@@ -9,7 +9,7 @@
   let latestCodexSessions = [];
   let latestExtState = null;
   let lastExtHash = '';
-  let extSubpage = 'catalog'; // 'catalog' | 'telemetry'
+  let extSubpage = 'workbuddy'; // 'workbuddy' | 'catalog' | 'telemetry'
   let extSelectedId = 'deepseek';
   let extCreatingCustom = false;
   let extMsg = { kind: '', text: '' };
@@ -535,8 +535,8 @@
       ${renderPlusLock(usage.codex)}
       <div class="corner-foot-wrap">
         <button type="button" class="corner-foot-btn" id="btn-models-corner-ext">
-          <span>扩展官方 API 池（DeepSeek / OpenAI / Kimi / 自定义）</span>
-          <span class="corner-mini-pill">${latestExtState?.configuredCount ?? 0} 已连 ↗</span>
+          <span>WorkBuddy 会员 CLI · 扩展官方 API 池（DeepSeek / OpenAI / Kimi / 自定义）</span>
+          <span class="corner-mini-pill">${latestExtState?.workbuddy?.installed ? 'WB ✓ · ' : ''}${latestExtState?.configuredCount ?? 0} API ↗</span>
         </button>
       </div>
       <div class="action-msg ${esc(actionMsg.kind)}" id="action-msg">${esc(actionMsg.text)}</div>`;
@@ -545,13 +545,14 @@
   }
 
   function renderExternalProviders(extState) {
+    const wb = extState?.workbuddy || {};
     const pill = document.getElementById('ext-corner-count');
-    if (pill) pill.textContent = String(extState?.configuredCount ?? 0);
+    if (pill) pill.textContent = String((extState?.configuredCount ?? 0) + (wb.installed ? 1 : 0));
     const root = document.getElementById('view-providers');
     if (!root) return;
     const providers = Array.isArray(extState?.providers) ? extState.providers : [];
     if (!providers.length) {
-      root.innerHTML = `<div class="empty-box">正在加载本机外部官方 API 池…</div>`;
+      root.innerHTML = `<div class="empty-box">正在加载本机 WorkBuddy 与外部官方 API 池…</div>`;
       return;
     }
     if (!extCreatingCustom && !providers.some((p) => p.id === extSelectedId)) {
@@ -562,7 +563,34 @@
       : providers.find((p) => p.id === extSelectedId) || providers[0];
 
     let innerHtml = '';
-    if (extSubpage === 'catalog') {
+    if (extSubpage === 'workbuddy') {
+      const models = Array.isArray(wb.supportedModels) && wb.supportedModels.length ? wb.supportedModels : ['balanced-model', 'fast-model'];
+      const efforts = Array.isArray(wb.supportedEfforts) && wb.supportedEfforts.length ? wb.supportedEfforts : ['low', 'medium', 'high'];
+      const defOpts = models.map((m) => `<option value="${esc(m)}" ${wb.defaultModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('');
+      const sOpts = models.map((m) => `<option value="${esc(m)}" ${wb.searchModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('');
+      const effBtns = efforts.map((lv) => `<button type="button" class="eff-btn ${wb.defaultEffort === lv ? 'active' : ''}" data-sc-wb-eff="${esc(lv)}">${esc(lv)}</button>`).join('');
+      const ping = wb.lastPing;
+      const stCls = !wb.installed ? 'err' : ping?.ok ? 'ok' : ping && !ping.ok ? 'err' : '';
+      const stTxt = !wb.installed
+        ? '✕ 未检测到官方 codebuddy CLI'
+        : ping?.ok
+          ? `✓ 官方会员已连通 · ${ping.latencyMs ?? '-'}ms · 跨重启持久免扫码`
+          : ping && !ping.ok
+            ? `✕ ${ping.error || '请执行 codebuddy → /login'}`
+            : `● 官方 WorkBuddy Code CLI v${wb.version || '-'}（点击实测连通）`;
+      innerHtml = `
+        <div class="m-card ext-form">
+          <div class="m-title"><span class="ext-dot" style="background:#06b6d4"></span> WorkBuddy 会员 CLI <span class="m-sub">${wb.installed ? 'v' + esc(wb.version || 'CLI') : '未安装'}</span></div>
+          <div class="ext-status ${stCls}">${esc(stTxt)}</div>
+          <div><div class="ext-label"><span>默认任务模型</span></div><select class="sw-select" id="sc-wb-def" style="width:100%;">${defOpts}</select></div>
+          <div><div class="ext-label"><span>联网搜索模型 (workbuddy_search)</span></div><select class="sw-select" id="sc-wb-search" style="width:100%;">${sOpts}</select></div>
+          <div><div class="ext-label"><span>思考深度</span></div><div class="eff-row">${effBtns}</div></div>
+          <div class="ext-row-btns">
+            <button type="button" class="btn-primary" id="btn-sc-wb-save">保存配置</button>
+            <button type="button" class="btn-ghost" id="btn-sc-wb-ping">一键实测连通</button>
+          </div>
+        </div>`;
+    } else if (extSubpage === 'catalog') {
       const chips = providers
         .map((p) => {
           const isAct = !extCreatingCustom && sel.id === p.id;
@@ -613,6 +641,7 @@
     } else {
       const configured = providers.filter((p) => p.hasKey);
       const routeOpts = `<option value="" ${!extState.webTaskProviderId ? 'selected' : ''}>不启用（始终只用主力三模型）</option>` +
+        (wb.installed ? `<option value="workbuddy-cli" ${extState.webTaskProviderId === 'workbuddy-cli' ? 'selected' : ''}>WorkBuddy Code 会员（官方 CLI）</option>` : '') +
         configured.map((p) => `<option value="${esc(p.id)}" ${extState.webTaskProviderId === p.id ? 'selected' : ''}>${esc(p.name)} · ${esc(p.defaultModel || '-')}</option>`).join('');
       const rows = configured.length
         ? configured.map((p) => `<div class="sess-row"><span><span class="ext-dot" style="background:${esc(p.color)}"></span> ${esc(p.name)}</span><span class="sess-meta">${esc(p.balanceText || p.status)}${p.latencyMs !== null ? ' · ' + p.latencyMs + 'ms' : ''}</span></div>`).join('')
@@ -634,8 +663,9 @@
       <div class="ext-sub-head">
         <button type="button" class="btn-corner-api" id="btn-sc-ext-back">← 返回主力三模型</button>
         <div class="ext-seg">
-          <button type="button" class="ext-seg-btn ${extSubpage === 'catalog' ? 'active' : ''}" data-ext-sub="catalog">厂商目录</button>
-          <button type="button" class="ext-seg-btn ${extSubpage === 'telemetry' ? 'active' : ''}" data-ext-sub="telemetry">余额与路由</button>
+          <button type="button" class="ext-seg-btn ${extSubpage === 'workbuddy' ? 'active' : ''}" data-ext-sub="workbuddy">WorkBuddy</button>
+          <button type="button" class="ext-seg-btn ${extSubpage === 'catalog' ? 'active' : ''}" data-ext-sub="catalog">官网 API</button>
+          <button type="button" class="ext-seg-btn ${extSubpage === 'telemetry' ? 'active' : ''}" data-ext-sub="telemetry">路由</button>
         </div>
       </div>
       ${innerHtml}
@@ -685,6 +715,17 @@
     root.querySelector('#btn-sc-ext-del')?.addEventListener('click', () => callExtApi('/api/external-providers/delete', { id: sel.id }, '✓ 已清理本地配置'));
     root.querySelector('#btn-sc-ext-testall')?.addEventListener('click', () => callExtApi('/api/external-providers/test', { id: 'all' }, '✓ 全部余额与测速已刷新'));
     root.querySelector('#sc-ext-route')?.addEventListener('change', (e) => callExtApi('/api/external-providers/route', { providerId: e.target.value || '' }, '✓ 辅助路由已更新'));
+    root.querySelector('#btn-sc-wb-save')?.addEventListener('click', () =>
+      callExtApi(
+        '/api/workbuddy/config',
+        { defaultModel: root.querySelector('#sc-wb-def')?.value, searchModel: root.querySelector('#sc-wb-search')?.value },
+        '✓ WorkBuddy 模型配置已保存'
+      )
+    );
+    root.querySelector('#btn-sc-wb-ping')?.addEventListener('click', () => callExtApi('/api/workbuddy/ping', {}, '✓ WorkBuddy 连通检测完成'));
+    root.querySelectorAll('[data-sc-wb-eff]').forEach((b) =>
+      b.addEventListener('click', () => callExtApi('/api/workbuddy/config', { defaultEffort: b.getAttribute('data-sc-wb-eff') }, '✓ WorkBuddy 思考深度已更新'))
+    );
   }
 
   function setMsg(kind, text) {
@@ -798,7 +839,7 @@
     if (!extState) return;
     latestExtState = extState;
     const pill = document.getElementById('ext-corner-count');
-    if (pill) pill.textContent = String(extState.configuredCount ?? 0);
+    if (pill) pill.textContent = String((extState.configuredCount ?? 0) + (extState.workbuddy?.installed ? 1 : 0));
     const h = JSON.stringify(extState);
     if (h === lastExtHash) return;
     if (modelsViewHasFocus()) return;

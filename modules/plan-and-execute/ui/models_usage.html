@@ -1235,9 +1235,9 @@ container holding the app. Specify either width or maxWidth, and either height o
       let canUpdateContext = false;
       let toastTimer = null;
 
-      // Multi-subpage state for quiet corner External Official API Pool
+      // Multi-subpage state for quiet corner WorkBuddy + External Official API Pool
       let activeView = 'main'; // 'main' | 'providers'
-      let activeSubpage = 'catalog'; // 'catalog' | 'telemetry' | 'vault'
+      let activeSubpage = 'workbuddy'; // 'workbuddy' | 'catalog' | 'telemetry' | 'vault'
       let selectedProviderId = 'deepseek';
       let providerSearch = '';
       let creatingCustom = false;
@@ -1698,7 +1698,83 @@ container holding the app. Specify either width or maxWidth, and either height o
             .join('');
 
           let bodyHtml = '';
-          if (activeSubpage === 'catalog' && selProv) {
+          const wb = extState.workbuddy || {
+            installed: false,
+            version: null,
+            defaultModel: 'balanced-model',
+            searchModel: 'fast-model',
+            defaultEffort: 'medium',
+            supportedModels: ['default-model', 'fast-model', 'balanced-model', 'primary-model', 'deep-model', 'glm-5.3', 'kimi-k3', 'minimax-m3', 'gpt-5.6-sol', 'gemini-3.5-flash'],
+            supportedEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+            lastPing: null,
+            recentSessions: [],
+          };
+
+          if (activeSubpage === 'workbuddy') {
+            const wbModels = Array.isArray(wb.supportedModels) && wb.supportedModels.length ? wb.supportedModels : ['balanced-model', 'fast-model'];
+            const wbEfforts = Array.isArray(wb.supportedEfforts) && wb.supportedEfforts.length ? wb.supportedEfforts : ['low', 'medium', 'high'];
+            const wbDefaultOpts = wbModels.map((m) => '<option value="' + esc(m) + '"' + (wb.defaultModel === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('');
+            const wbSearchOpts = wbModels.map((m) => '<option value="' + esc(m) + '"' + (wb.searchModel === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('');
+            const wbEffortChips = wbEfforts
+              .map((lv) => '<button type="button" class="model-chip' + (wb.defaultEffort === lv ? ' active' : '') + '" data-wb-eff="' + esc(lv) + '">' + esc(lv) + '</button>')
+              .join('');
+            const ping = wb.lastPing;
+            const wbStCls = !wb.installed ? 'st-err' : ping?.ok ? 'st-ok' : ping && !ping.ok ? 'st-err' : '';
+            const wbStTxt = !wb.installed
+              ? '✕ 未检测到官方 codebuddy CLI（运行 npm install -g @tencent-ai/codebuddy-code）'
+              : ping?.ok
+                ? '✓ 官方会员后台已连通 · 延迟 ' + (ping.latencyMs ?? '-') + 'ms · 跨重启持久免登录'
+                : ping && !ping.ok
+                  ? '✕ 检测失败：' + (ping.error || '请检查 /login 登录态')
+                  : '● 已安装官方 WorkBuddy Code CLI v' + (wb.version || '-') + '（走官方 /login 持久登录，点击下方实测连通）';
+            const wbSessHtml = (wb.recentSessions || []).length
+              ? (wb.recentSessions || [])
+                  .slice(0, 5)
+                  .map(
+                    (s) =>
+                      '<div class="rule-row" style="min-height:36px;padding:7px 12px;">' +
+                        '<span style="font-size:12px;color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(s.title || s.session_id || 'WorkBuddy 会话') + '</span>' +
+                        '<span style="font-size:11px;color:var(--text-3);white-space:nowrap;">' + esc(s.model || '') + (s.duration_ms ? ' · ' + s.duration_ms + 'ms' : '') + '</span>' +
+                      '</div>'
+                  )
+                  .join('')
+              : '<div style="padding:12px;text-align:center;font-size:12px;color:var(--text-3);">暂无最近 WorkBuddy 后台会话</div>';
+
+            bodyHtml =
+              '<div class="prov-detail">' +
+                '<div class="pd-head">' +
+                  '<div class="pd-title-wrap">' +
+                    '<span class="rail-dot" style="width:9px;height:9px;background:#06b6d4;"></span>' +
+                    '<span class="pd-title">WorkBuddy Code 会员（官方 CLI 后台桥接）</span>' +
+                    '<span class="pill-tag plus-tag">' + (wb.installed ? 'v' + esc(wb.version || 'CLI') : '未安装') + '</span>' +
+                  '</div>' +
+                  '<button type="button" class="btn-accent" id="btn-wb-ping"' + (busy ? ' disabled' : '') + '>' + (busy ? '检测中…' : '一键实测连通') + '</button>' +
+                '</div>' +
+                '<div class="status-strip ' + wbStCls + '"><span>' + esc(wbStTxt) + '</span></div>' +
+                '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                  '<div class="pd-field">' +
+                    '<div class="pd-label"><span>默认任务模型（workbuddy_ask）</span></div>' +
+                    '<select class="pd-select" id="sel-wb-default">' + wbDefaultOpts + '</select>' +
+                  '</div>' +
+                  '<div class="pd-field">' +
+                    '<div class="pd-label"><span>联网搜索模型（workbuddy_search）</span></div>' +
+                    '<select class="pd-select" id="sel-wb-search">' + wbSearchOpts + '</select>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="pd-field">' +
+                  '<div class="pd-label"><span>默认思考深度</span></div>' +
+                  '<div class="chip-wrap">' + wbEffortChips + '</div>' +
+                '</div>' +
+                '<div class="pd-actions">' +
+                  '<button type="button" class="btn" id="btn-wb-save"' + (busy ? ' disabled' : '') + '>保存 WorkBuddy 模型配置</button>' +
+                  '<span style="font-size:11px;color:var(--text-3);">官方 CLI 直连 · 已禁用后台冲突更新 · 零反代</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="card">' +
+                '<div class="list-group-header"><span>最近 WorkBuddy 后台协作记录</span><span>workbuddy-bridge</span></div>' +
+                wbSessHtml +
+              '</div>';
+          } else if (activeSubpage === 'catalog' && selProv) {
             const modelChipsHtml = (selProv.models || [])
               .map(
                 (m) =>
@@ -1796,6 +1872,7 @@ container holding the app. Specify either width or maxWidth, and either height o
             const configured = extProviders.filter((p) => p.hasKey);
             const routeOpts =
               '<option value=""' + (!extState.webTaskProviderId ? ' selected' : '') + '>不启用（始终只用主力 Gemini / Claude / Codex）</option>' +
+              (wb.installed ? '<option value="workbuddy-cli"' + (extState.webTaskProviderId === 'workbuddy-cli' ? ' selected' : '') + '>WorkBuddy Code 会员（官方 CLI · ' + esc(wb.searchModel || 'fast-model') + '）</option>' : '') +
               configured
                 .map(
                   (p) =>
@@ -1861,7 +1938,8 @@ container holding the app. Specify either width or maxWidth, and either height o
                 '</div>' +
               '</div>' +
               '<div class="seg-tabs">' +
-                '<button type="button" class="seg-tab' + (activeSubpage === 'catalog' ? ' active' : '') + '" data-subpage="catalog">厂商目录</button>' +
+                '<button type="button" class="seg-tab' + (activeSubpage === 'workbuddy' ? ' active' : '') + '" data-subpage="workbuddy">WorkBuddy 会员</button>' +
+                '<button type="button" class="seg-tab' + (activeSubpage === 'catalog' ? ' active' : '') + '" data-subpage="catalog">官网 API 池</button>' +
                 '<button type="button" class="seg-tab' + (activeSubpage === 'telemetry' ? ' active' : '') + '" data-subpage="telemetry">余额与路由</button>' +
                 '<button type="button" class="seg-tab' + (activeSubpage === 'vault' ? ' active' : '') + '" data-subpage="vault">保险箱安全</button>' +
               '</div>' +
@@ -1951,16 +2029,38 @@ container holding the app. Specify either width or maxWidth, and either height o
             await callTool('external_provider_set_route', { providerId: e.target.value || '' });
             showToast(e.target.value ? '辅助外部 API 路由已更新' : '已切回仅使用主力三模型');
           });
+          document.getElementById('btn-wb-ping')?.addEventListener('click', async () => {
+            const res = await callTool('workbuddy_ui_ping', {});
+            showToast(res?.structuredContent?.lastAction?.ok ? 'WorkBuddy 后台桥接连通正常' : '请查看 WorkBuddy 检测提示');
+          });
+          document.getElementById('btn-wb-save')?.addEventListener('click', async () => {
+            const defaultModel = document.getElementById('sel-wb-default')?.value || wb.defaultModel;
+            const searchModel = document.getElementById('sel-wb-search')?.value || wb.searchModel;
+            await callTool('workbuddy_ui_update_config', { defaultModel, searchModel });
+            showToast('WorkBuddy 模型配置已保存');
+          });
+          document.querySelectorAll('[data-wb-eff]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const eff = b.getAttribute('data-wb-eff');
+              if (!eff) return;
+              await callTool('workbuddy_ui_update_config', { defaultEffort: eff });
+              showToast('WorkBuddy 思考深度已设为 ' + eff);
+            });
+          });
           return;
         }
 
-        // Quiet corner dock dots (only configured providers, or 3 subtle muted brand dots when 0)
-        const cornerDots = (extProviders.filter((p) => p.hasKey).length > 0
-          ? extProviders.filter((p) => p.hasKey).slice(0, 5)
-          : extProviders.slice(0, 3)
-        )
-          .map((p) => '<span class="corner-dot" style="background:' + esc(p.hasKey ? p.color : '#52525b') + '"></span>')
-          .join('');
+        // Quiet corner dock dots (WorkBuddy teal dot + configured external API dots)
+        const wbInfo = extState.workbuddy || {};
+        const totalCornerActive = extState.configuredCount + (wbInfo.installed ? 1 : 0);
+        const cornerDots =
+          (wbInfo.installed ? '<span class="corner-dot" style="background:#06b6d4" title="WorkBuddy Code 会员 CLI"></span>' : '') +
+          (extProviders.filter((p) => p.hasKey).length > 0
+            ? extProviders.filter((p) => p.hasKey).slice(0, 4)
+            : extProviders.slice(0, 2)
+          )
+            .map((p) => '<span class="corner-dot" style="background:' + esc(p.hasKey ? p.color : '#52525b') + '"></span>')
+            .join('');
 
         root.innerHTML =
           '<header class="topbar">' +
@@ -1969,10 +2069,10 @@ container holding the app. Specify either width or maxWidth, and either height o
               '<div class="page-sub">主对话框模型由右上角自选 · 下方控制子 Agent 分工与 Codex 执行模型</div>' +
             '</div>' +
             '<div class="topbar-actions">' +
-              '<button type="button" class="corner-trigger" id="btn-open-ext-top" title="在独立子页管理 DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 混元等官方 API">' +
+              '<button type="button" class="corner-trigger" id="btn-open-ext-top" title="在独立子页管理 WorkBuddy 会员 CLI 与 DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 混元等官方 API">' +
                 '<span class="corner-dots">' + cornerDots + '</span>' +
-                '<span>API 池</span>' +
-                '<span class="corner-badge">' + extState.configuredCount + '</span>' +
+                '<span>WorkBuddy &amp; API</span>' +
+                '<span class="corner-badge">' + totalCornerActive + '</span>' +
               '</button>' +
               '<button type="button" class="btn" id="btn-refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? '同步中…' : '刷新') + '</button>' +
             '</div>' +
@@ -2059,15 +2159,15 @@ container holding the app. Specify either width or maxWidth, and either height o
           '<div class="corner-dock-wrap">' +
             '<button type="button" class="corner-dock" id="btn-open-ext-corner">' +
               '<span class="corner-dots">' + cornerDots + '</span>' +
-              '<span>扩展官方 API 池（DeepSeek / OpenAI / Kimi / 硅基流动 / 自定义）</span>' +
-              '<span class="corner-badge">' + extState.configuredCount + ' 已接 ↗</span>' +
+              '<span>WorkBuddy 会员 CLI · 扩展官方 API 池（DeepSeek / OpenAI / Kimi / 自定义）</span>' +
+              '<span class="corner-badge">' + (wbInfo.installed ? 'WB ✓ · ' : '') + extState.configuredCount + ' API ↗</span>' +
             '</button>' +
           '</div>';
 
         // Bindings
         const openExtSubpage = () => {
           activeView = 'providers';
-          activeSubpage = 'catalog';
+          activeSubpage = wbInfo.installed ? 'workbuddy' : 'catalog';
           render();
         };
         document.getElementById('btn-open-ext-top')?.addEventListener('click', openExtSubpage);
