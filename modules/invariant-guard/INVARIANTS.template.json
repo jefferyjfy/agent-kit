@@ -243,6 +243,79 @@
         { "pattern": "function\\s+Test-BoardStaleZombie\\b", "description": "HUD must expire abandoned stale boards on idle conversations" }
       ],
       "mustNotMatch": []
+    },
+    {
+      "id": "INV-016",
+      "title": "Skydive Win32 single-writer mutex, capture-excluded HUD & Double-Esc hardware kill switch",
+      "severity": "critical",
+      "userStatement": "用户要求构建 Skydive 跨 Harness 实时控屏成品：原生 Win32 守护核必须保持单实例互斥锁、悬浮画布与确认条必须启用 WDA_EXCLUDEFROMCAPTURE 防自截屏污染，并保留非吞键双 Esc 硬件急停与非注入物理点击确认门禁。",
+      "file": "{{PLUGINS_DIR_JSON}}/skydive-harness/native/src/hooks.rs",
+      "mustMatch": [
+        { "pattern": "KILL_SWITCH_TRIPPED", "description": "Atomic Double-Esc kill switch must exist" },
+        { "pattern": "ESC_HELD_DOWN", "description": "Held-Esc auto-repeat filter must be preserved" },
+        { "pattern": "CallNextHookEx", "description": "Low-level hooks must never swallow user input" },
+        { "pattern": "LLMHF_INJECTED", "description": "Physical pill confirmation must reject injected mouse clicks" },
+        { "pattern": "wait_for_physical_approval", "description": "Physical approval wait gate must exist" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-017",
+      "title": "Skydive UIA password subtree pruning & bounded MTA COM timeouts",
+      "severity": "critical",
+      "userStatement": "用户要求 Skydive 控屏具备严格隐私与抗卡死保障：Windows UIA 必须在独立 MTA 线程设置连接/事务超时、密码控件（CachedIsPassword 默认按机密处理）及其子树必须彻底剪枝永不读取明文。",
+      "file": "{{PLUGINS_DIR_JSON}}/skydive-harness/native/src/uia.rs",
+      "mustMatch": [
+        { "pattern": "SetConnectionTimeout\\(1000\\)", "description": "IUIAutomation2 connection timeout must be set" },
+        { "pattern": "SetTransactionTimeout\\(1500\\)", "description": "IUIAutomation2 transaction timeout must be set" },
+        { "pattern": "CachedIsPassword\\(\\)\\s*\\.map\\(\\|b\\|\\s*b\\.as_bool\\(\\)\\)\\s*\\.unwrap_or\\(true\\)", "description": "Unknown IsPassword must fail closed to true" },
+        { "pattern": "ABORT_GENERATION", "description": "Queued UIA actions must check ABORT_GENERATION before COM dispatch" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-018",
+      "title": "Skydive browser-vs-desktop boundary (jeffrey-chrome-only) & protected process/file safety gate",
+      "severity": "critical",
+      "userStatement": "用户要求控屏系统与现有规则完全兼容：严禁通过控屏操作 chrome.exe 网页主窗（网页归 playwright-chrome，仅允许原生 #32770 文件对话框并强制物理确认），严禁触碰 antigravity.exe / 凭据窗口或通过桌面输入改写受保护不变量文件。",
+      "file": "{{PLUGINS_DIR_JSON}}/skydive-harness/server/safety_gate.mjs",
+      "mustMatch": [
+        { "pattern": "'antigravity\\.exe'", "description": "antigravity.exe self-approval must be blocked" },
+        { "pattern": "'consent\\.exe'", "description": "UAC consent.exe must be blocked" },
+        { "pattern": "proc === 'chrome\\.exe'", "description": "chrome.exe boundary check must exist" },
+        { "pattern": "PROTECTED_INVARIANT_FILES_RE", "description": "Protected invariant filenames must be screened in typed text" },
+        { "pattern": "DANGEROUS_SHELL_TEXT_RE", "description": "Dangerous shell text must be screened in typed text" }
+      ],
+      "mustNotMatch": []
+    },
+    {
+      "id": "INV-019",
+      "title": "Skydive PreToolUse desktop_guard hook stays wired & enabled",
+      "severity": "critical",
+      "userStatement": "用户要求 Skydive 插件在 Antigravity 中必须挂载确定性 PreToolUse 防越权钩子（desktop_guard.mjs），强制校验 envelope 防 TOCTOU 并拦截计费通道篡改。",
+      "file": "{{PLUGINS_DIR_JSON}}/skydive-harness/hooks.json",
+      "mustMatch": [
+        { "pattern": "\"enabled\":\\s*true", "description": "Hook group must stay enabled" },
+        { "pattern": "call_mcp_tool", "description": "Matcher must cover call_mcp_tool" },
+        { "pattern": "node \\./hooks/desktop_guard\\.mjs pre", "description": "Hook must execute desktop_guard.mjs pre" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "\"enabled\":\\s*false", "description": "Hook group must NOT be disabled" }
+      ]
+    },
+    {
+      "id": "INV-020",
+      "title": "Skydive multi-harness hotplug manager with zero host-version coupling",
+      "severity": "critical",
+      "userStatement": "用户要求 Skydive 支持跨 Antigravity 及其他多 Harness 热插拔接入（enable / disable / status），且绝不硬编码 WindowsApps\\OpenAI.Codex_ 版本路径。",
+      "file": "{{PLUGINS_DIR_JSON}}/skydive-harness/bin/skydive_hotplug.ps1",
+      "mustMatch": [
+        { "pattern": "\\[ValidateSet\\(\"enable\",\\s*\"disable\",\\s*\"status\"\\)\\]", "description": "Mode must support enable/disable/status" },
+        { "pattern": "skydive_desktop", "description": "Multi-harness MCP entry skydive_desktop must exist" }
+      ],
+      "mustNotMatch": [
+        { "pattern": "WindowsApps[\\\\/]+OpenAI\\.Codex_", "flags": "i", "description": "Must NOT hardcode WindowsApps\\OpenAI.Codex_ host path" }
+      ]
     }
   ]
 }

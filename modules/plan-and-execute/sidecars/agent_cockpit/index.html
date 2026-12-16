@@ -15,6 +15,7 @@
         <span>三模型看板 · 实时任务 &amp; 子 Agent 监控</span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-open-ext-corner" class="btn-corner-api" type="button" title="在独立子页管理 DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 混元等扩展官方 API">API 池 <span id="ext-corner-count" class="corner-mini-pill">0</span> ↗</button>
         <button id="btn-back-main" class="btn-ghost hidden" type="button" title="切回主 Agent 对话窗口">↩ 回主对话</button>
       </div>
     </header>
@@ -57,6 +58,7 @@
       <div id="view-agents" class="tab-view active"></div>
       <div id="view-models" class="tab-view"></div>
       <div id="view-feed" class="tab-view"></div>
+      <div id="view-providers" class="tab-view"></div>
     </section>
   </div>
   <script src="/app.js"></script>

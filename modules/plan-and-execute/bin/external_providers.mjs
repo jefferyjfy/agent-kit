@@ -1,0 +1,630 @@
+/**
+ * external_providers.mjs — Local Vault-Backed Official Multi-Provider API Manager
+ *
+ * Security invariants:
+ * - API keys are stored ONLY in ~/.agent-vault/external_providers.json (SID ACL / 0600),
+ *   NEVER inside plugin .state/ or any Git-tracked config file.
+ * - Public views returned to UI/MCP/Sidecar NEVER include raw API keys (only masked hints).
+ * - Strictly isolated from Codex Plus Triple-Lock (never injects OPENAI_API_KEY into process.env).
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const VAULT_DIR = path.join(os.homedir(), '.agent-vault');
+const VAULT_FILE = path.join(VAULT_DIR, 'external_providers.json');
+
+export const BUILTIN_PROVIDERS = [
+  {
+    id: 'deepseek',
+    name: 'DeepSeek 官网',
+    shortName: 'DeepSeek',
+    tag: '官方 API',
+    color: '#4f7cff',
+    protocol: 'openai',
+    baseUrl: 'https://api.deepseek.com',
+    defaultModel: 'deepseek-chat',
+    models: ['deepseek-chat', 'deepseek-reasoner'],
+    balanceKind: 'deepseek',
+    docsUrl: 'https://platform.deepseek.com/api_keys',
+    builtin: true,
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI 官网 API',
+    shortName: 'OpenAI',
+    tag: '官方 API',
+    color: '#10b981',
+    protocol: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4.1',
+    models: ['gpt-5', 'gpt-4.1', 'gpt-4.1-mini', 'o3', 'o4-mini'],
+    balanceKind: 'none',
+    docsUrl: 'https://platform.openai.com/api-keys',
+    builtin: true,
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic 官网 API',
+    shortName: 'Anthropic',
+    tag: '官方 API',
+    color: '#e28759',
+    protocol: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-4-5',
+    models: ['claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5'],
+    balanceKind: 'none',
+    docsUrl: 'https://console.anthropic.com/settings/keys',
+    builtin: true,
+  },
+  {
+    id: 'siliconflow',
+    name: 'SiliconFlow 硅基流动',
+    shortName: 'SiliconFlow',
+    tag: '聚合/国产',
+    color: '#8b5cf6',
+    protocol: 'openai',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    defaultModel: 'deepseek-ai/DeepSeek-V3',
+    models: ['deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1', 'Qwen/Qwen3-235B-A22B'],
+    balanceKind: 'siliconflow',
+    docsUrl: 'https://cloud.siliconflow.cn/account/ak',
+    builtin: true,
+  },
+  {
+    id: 'moonshot',
+    name: 'Kimi / Moonshot 官网',
+    shortName: 'Kimi',
+    tag: '官方 API',
+    color: '#06b6d4',
+    protocol: 'openai',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    defaultModel: 'kimi-k2-0905-preview',
+    models: ['kimi-k2-0905-preview', 'moonshot-v1-128k', 'moonshot-v1-32k'],
+    balanceKind: 'moonshot',
+    docsUrl: 'https://platform.moonshot.cn/console/api-keys',
+    builtin: true,
+  },
+  {
+    id: 'zhipu',
+    name: '智谱 BigModel (GLM)',
+    shortName: '智谱 GLM',
+    tag: '官方 API',
+    color: '#3b82f6',
+    protocol: 'openai',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultModel: 'glm-4.5',
+    models: ['glm-4.5', 'glm-4-plus', 'glm-4-air'],
+    balanceKind: 'none',
+    docsUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+    builtin: true,
+  },
+  {
+    id: 'dashscope',
+    name: '阿里通义千问 (DashScope)',
+    shortName: '通义 Qwen',
+    tag: '官方 API',
+    color: '#f59e0b',
+    protocol: 'openai',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-plus',
+    models: ['qwen3-max', 'qwen-plus', 'qwen-turbo'],
+    balanceKind: 'none',
+    docsUrl: 'https://bailian.console.aliyun.com/',
+    builtin: true,
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    shortName: 'OpenRouter',
+    tag: '全球聚合',
+    color: '#ec4899',
+    protocol: 'openai',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'deepseek/deepseek-chat',
+    models: ['openai/gpt-5', 'anthropic/claude-sonnet-4', 'deepseek/deepseek-chat', 'deepseek/deepseek-r1'],
+    balanceKind: 'openrouter',
+    docsUrl: 'https://openrouter.ai/keys',
+    builtin: true,
+  },
+  {
+    id: 'hunyuan',
+    name: '腾讯云混元 / TokenHub 官方',
+    shortName: '腾讯混元',
+    tag: '官方 API',
+    color: '#22c55e',
+    protocol: 'openai',
+    baseUrl: 'https://api.hunyuan.cloud.tencent.com/v1',
+    defaultModel: 'hunyuan-turbos-latest',
+    models: ['hunyuan-turbos-latest', 'hunyuan-t1-latest', 'hunyuan-lite'],
+    balanceKind: 'none',
+    docsUrl: 'https://console.cloud.tencent.com/hunyuan/api-key',
+    builtin: true,
+  },
+];
+
+function lockVaultPermissions() {
+  try {
+    if (process.platform === 'win32') {
+      const sid = execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-Command', '[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value'],
+        { encoding: 'utf8', timeout: 3000, windowsHide: true }
+      ).trim();
+      if (sid && /^S-\d-\d+/.test(sid)) {
+        execFileSync('icacls', [VAULT_DIR, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)F`], {
+          stdio: 'ignore',
+          timeout: 3000,
+          windowsHide: true,
+        });
+      }
+    } else {
+      fs.chmodSync(VAULT_DIR, 0o700);
+      if (fs.existsSync(VAULT_FILE)) fs.chmodSync(VAULT_FILE, 0o600);
+    }
+  } catch {
+    // Non-fatal fallback; file permissions already restricted via mode where supported
+  }
+}
+
+function readVaultStore() {
+  const fallback = { version: 1, webTaskProviderId: '', providers: {} };
+  try {
+    if (!fs.existsSync(VAULT_FILE)) return fallback;
+    const parsed = JSON.parse(fs.readFileSync(VAULT_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    return {
+      version: 1,
+      webTaskProviderId: typeof parsed.webTaskProviderId === 'string' ? parsed.webTaskProviderId : '',
+      providers: parsed.providers && typeof parsed.providers === 'object' ? parsed.providers : {},
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeVaultStore(store) {
+  fs.mkdirSync(VAULT_DIR, { recursive: true, mode: 0o700 });
+  const tmp = `${VAULT_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(store, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmp, VAULT_FILE);
+  lockVaultPermissions();
+}
+
+export function maskApiKey(key) {
+  const k = String(key || '').trim();
+  if (!k) return '';
+  if (k.length <= 8) return '••••' + k.slice(-2);
+  return `${k.slice(0, 4)}••••${k.slice(-4)}`;
+}
+
+function normalizeUrl(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+function validateSafeBaseUrl(url) {
+  const u = normalizeUrl(url);
+  if (!u) throw new Error('Base URL 不能为空');
+  let parsed;
+  try {
+    parsed = new URL(u);
+  } catch {
+    throw new Error(`无效的 Base URL: ${u}`);
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Base URL 仅支持 http:// 或 https:// 协议');
+  }
+  return u;
+}
+
+function mergeProviderRecord(preset, saved) {
+  const s = saved && typeof saved === 'object' ? saved : {};
+  const apiKey = typeof s.apiKey === 'string' ? s.apiKey.trim() : '';
+  const models = Array.isArray(s.models) && s.models.length > 0
+    ? s.models.map((x) => String(x).trim()).filter(Boolean)
+    : [...(preset?.models || [])];
+  const defaultModel = String(s.defaultModel || preset?.defaultModel || models[0] || '').trim();
+  if (defaultModel && !models.includes(defaultModel)) models.unshift(defaultModel);
+
+  return {
+    id: preset ? preset.id : String(s.id || '').trim(),
+    name: String(s.name || preset?.name || s.id || '自定义接口').trim(),
+    shortName: String(s.shortName || preset?.shortName || s.name || s.id || 'Custom').trim().slice(0, 18),
+    tag: String(s.tag || preset?.tag || '自定义 OpenAI 兼容').trim(),
+    color: String(s.color || preset?.color || '#a78bfa').trim(),
+    protocol: s.protocol === 'anthropic' || preset?.protocol === 'anthropic' ? 'anthropic' : 'openai',
+    baseUrl: normalizeUrl(s.baseUrl || preset?.baseUrl || ''),
+    defaultModel,
+    models,
+    balanceKind: preset?.balanceKind || 'none',
+    docsUrl: String(s.docsUrl || preset?.docsUrl || '').trim(),
+    builtin: Boolean(preset?.builtin),
+    enabled: s.enabled !== undefined ? Boolean(s.enabled) : Boolean(apiKey),
+    hasKey: Boolean(apiKey),
+    keyMask: maskApiKey(apiKey),
+    status: s.status || (apiKey ? 'configured' : 'unconfigured'),
+    latencyMs: typeof s.latencyMs === 'number' ? s.latencyMs : null,
+    balanceText: typeof s.balanceText === 'string' ? s.balanceText : '',
+    discoveredModelsCount: typeof s.discoveredModelsCount === 'number' ? s.discoveredModelsCount : null,
+    lastCheckedAt: typeof s.lastCheckedAt === 'string' ? s.lastCheckedAt : '',
+    lastError: typeof s.lastError === 'string' ? s.lastError : '',
+    _apiKey: apiKey, // stripped before leaving module
+  };
+}
+
+function stripSecret(rec) {
+  const { _apiKey, ...pub } = rec;
+  return pub;
+}
+
+function getAllInternalProviders(store = readVaultStore()) {
+  const list = [];
+  const seen = new Set();
+  for (const preset of BUILTIN_PROVIDERS) {
+    seen.add(preset.id);
+    list.push(mergeProviderRecord(preset, store.providers[preset.id]));
+  }
+  for (const [id, saved] of Object.entries(store.providers || {})) {
+    if (seen.has(id) || !saved || typeof saved !== 'object') continue;
+    list.push(mergeProviderRecord(null, { ...saved, id }));
+  }
+  return list;
+}
+
+export function getExternalProvidersPublic() {
+  const store = readVaultStore();
+  const providers = getAllInternalProviders(store).map(stripSecret);
+  const configured = providers.filter((p) => p.hasKey && p.enabled);
+  const healthy = configured.filter((p) => p.status === 'ok');
+  return {
+    vaultPath: VAULT_FILE,
+    webTaskProviderId: store.webTaskProviderId || '',
+    configuredCount: configured.length,
+    healthyCount: healthy.length,
+    totalCount: providers.length,
+    providers,
+  };
+}
+
+export function saveExternalProvider(input) {
+  const a = input && typeof input === 'object' ? input : {};
+  const rawId = String(a.id || '').trim().toLowerCase();
+  const isNewCustom = !rawId || (!BUILTIN_PROVIDERS.some((p) => p.id === rawId) && !/^[a-z0-9][a-z0-9_-]{1,36}$/.test(rawId));
+
+  let id = rawId;
+  if (!id) {
+    const slugBase = String(a.name || 'custom')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 20) || 'custom';
+    id = `custom-${slugBase}-${Date.now().toString(36).slice(-4)}`;
+  } else if (isNewCustom) {
+    throw new Error('自定义厂商 ID 需为 2-37 位小写字母、数字、连字符或下划线');
+  }
+
+  const store = readVaultStore();
+  const preset = BUILTIN_PROVIDERS.find((p) => p.id === id) || null;
+  const prev = store.providers[id] || {};
+
+  const baseUrl = validateSafeBaseUrl(a.baseUrl !== undefined ? a.baseUrl : prev.baseUrl || preset?.baseUrl || '');
+  const protocol = a.protocol === 'anthropic' || (!a.protocol && (prev.protocol === 'anthropic' || preset?.protocol === 'anthropic'))
+    ? 'anthropic'
+    : 'openai';
+
+  let apiKey = typeof prev.apiKey === 'string' ? prev.apiKey : '';
+  if (a.clearKey === true) {
+    apiKey = '';
+  } else if (typeof a.apiKey === 'string' && a.apiKey.trim()) {
+    apiKey = a.apiKey.trim();
+  }
+
+  let models = Array.isArray(prev.models) ? [...prev.models] : [...(preset?.models || [])];
+  if (Array.isArray(a.models)) {
+    models = a.models.map((x) => String(x).trim()).filter(Boolean);
+  } else if (typeof a.models === 'string') {
+    models = a.models.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+  }
+  const defaultModel = String(a.defaultModel !== undefined ? a.defaultModel : prev.defaultModel || preset?.defaultModel || models[0] || '').trim();
+  if (defaultModel && !models.includes(defaultModel)) models.unshift(defaultModel);
+
+  const enabled = a.enabled !== undefined ? Boolean(a.enabled) : Boolean(apiKey);
+
+  store.providers[id] = {
+    ...prev,
+    id,
+    name: String(a.name || prev.name || preset?.name || id).trim(),
+    shortName: String(a.shortName || prev.shortName || preset?.shortName || a.name || id).trim().slice(0, 18),
+    tag: String(a.tag || prev.tag || preset?.tag || '自定义 OpenAI 兼容').trim(),
+    color: String(a.color || prev.color || preset?.color || '#a78bfa').trim(),
+    protocol,
+    baseUrl,
+    defaultModel,
+    models,
+    apiKey,
+    enabled,
+    status: apiKey ? (prev.status === 'ok' ? 'ok' : 'configured') : 'unconfigured',
+    lastError: apiKey ? prev.lastError || '' : '',
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (!apiKey && store.webTaskProviderId === id) {
+    store.webTaskProviderId = '';
+  }
+  writeVaultStore(store);
+  return { savedId: id, state: getExternalProvidersPublic() };
+}
+
+export function deleteExternalProvider(id) {
+  const cleanId = String(id || '').trim().toLowerCase();
+  if (!cleanId) throw new Error('缺少 id');
+  const store = readVaultStore();
+  const isBuiltin = BUILTIN_PROVIDERS.some((p) => p.id === cleanId);
+  if (isBuiltin) {
+    // For built-in presets, clearing deletes the saved key & resets overrides
+    delete store.providers[cleanId];
+  } else {
+    delete store.providers[cleanId];
+  }
+  if (store.webTaskProviderId === cleanId) {
+    store.webTaskProviderId = '';
+  }
+  writeVaultStore(store);
+  return getExternalProvidersPublic();
+}
+
+export function setWebTaskProvider(providerId) {
+  const cleanId = String(providerId || '').trim().toLowerCase();
+  const store = readVaultStore();
+  if (cleanId) {
+    const rec = getAllInternalProviders(store).find((p) => p.id === cleanId);
+    if (!rec || !rec.hasKey) {
+      throw new Error(`厂商 "${cleanId}" 尚未配置有效 API Key，无法设为默认辅助路由`);
+    }
+  }
+  store.webTaskProviderId = cleanId;
+  writeVaultStore(store);
+  return getExternalProvidersPublic();
+}
+
+async function fetchJsonWithTimeout(url, init, timeoutMs = 9000) {
+  const t0 = Date.now();
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  const latencyMs = Date.now() - t0;
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  return { ok: res.ok, status: res.status, latencyMs, json, text };
+}
+
+function redactKey(str, key) {
+  let out = String(str || '');
+  if (key && key.length >= 6) {
+    out = out.split(key).join('[REDACTED]');
+  }
+  return out.slice(0, 220);
+}
+
+async function probeOfficialBalance(rec) {
+  const headers = { Authorization: `Bearer ${rec._apiKey}` };
+  try {
+    if (rec.balanceKind === 'deepseek') {
+      const root = rec.baseUrl.replace(/\/v1$/i, '');
+      const r = await fetchJsonWithTimeout(`${root}/user/balance`, { method: 'GET', headers }, 8000);
+      if (r.ok && r.json && Array.isArray(r.json.balance_infos)) {
+        const parts = r.json.balance_infos.map((b) => {
+          const sym = b.currency === 'CNY' ? '¥' : b.currency === 'USD' ? '$' : `${b.currency} `;
+          return `${sym}${b.total_balance}`;
+        });
+        return { ok: true, latencyMs: r.latencyMs, balanceText: parts.join(' / ') || (r.json.is_available ? '可用' : '余额不足') };
+      }
+      return { ok: false, latencyMs: r.latencyMs, error: `HTTP ${r.status}` };
+    }
+
+    if (rec.balanceKind === 'siliconflow') {
+      const r = await fetchJsonWithTimeout(`${rec.baseUrl}/user/info`, { method: 'GET', headers }, 8000);
+      const d = r.json?.data;
+      if (r.ok && d && (d.totalBalance !== undefined || d.balance !== undefined)) {
+        return { ok: true, latencyMs: r.latencyMs, balanceText: `¥${d.totalBalance ?? d.balance}` };
+      }
+      return { ok: false, latencyMs: r.latencyMs, error: `HTTP ${r.status}` };
+    }
+
+    if (rec.balanceKind === 'moonshot') {
+      const r = await fetchJsonWithTimeout(`${rec.baseUrl}/users/me/balance`, { method: 'GET', headers }, 8000);
+      const d = r.json?.data;
+      if (r.ok && d && d.available_balance !== undefined) {
+        return { ok: true, latencyMs: r.latencyMs, balanceText: `¥${Number(d.available_balance).toFixed(2)}` };
+      }
+      return { ok: false, latencyMs: r.latencyMs, error: `HTTP ${r.status}` };
+    }
+
+    if (rec.balanceKind === 'openrouter') {
+      const r = await fetchJsonWithTimeout(`${rec.baseUrl}/credits`, { method: 'GET', headers }, 8000);
+      const d = r.json?.data;
+      if (r.ok && d && typeof d.total_credits === 'number') {
+        const rem = Math.max(0, d.total_credits - (d.total_usage || 0));
+        return { ok: true, latencyMs: r.latencyMs, balanceText: `$${rem.toFixed(2)} 剩余` };
+      }
+      return { ok: false, latencyMs: r.latencyMs, error: `HTTP ${r.status}` };
+    }
+  } catch (err) {
+    return { ok: false, latencyMs: null, error: redactKey(err?.message || err, rec._apiKey) };
+  }
+  return null;
+}
+
+export async function testExternalProvider(id) {
+  const store = readVaultStore();
+  const list = getAllInternalProviders(store);
+  const targets = id === 'all' || !id
+    ? list.filter((p) => p.hasKey && p.enabled)
+    : list.filter((p) => p.id === String(id).trim().toLowerCase());
+
+  if (targets.length === 0) {
+    return { tested: 0, state: getExternalProvidersPublic() };
+  }
+
+  for (const rec of targets) {
+    if (!rec.hasKey) {
+      store.providers[rec.id] = {
+        ...(store.providers[rec.id] || {}),
+        status: 'unconfigured',
+        lastError: '尚未填写 API Key',
+        lastCheckedAt: new Date().toISOString(),
+      };
+      continue;
+    }
+
+    let ok = false;
+    let latencyMs = null;
+    let balanceText = '';
+    let discoveredModelsCount = null;
+    let lastError = '';
+
+    // 1. Official balance endpoint when available
+    const bal = await probeOfficialBalance(rec);
+    if (bal) {
+      if (bal.ok) {
+        ok = true;
+        latencyMs = bal.latencyMs;
+        balanceText = bal.balanceText;
+      } else {
+        lastError = bal.error || '';
+      }
+    }
+
+    // 2. Standard /models endpoint probe
+    if (!ok || discoveredModelsCount === null) {
+      try {
+        const headers = rec.protocol === 'anthropic'
+          ? { 'x-api-key': rec._apiKey, 'anthropic-version': '2023-06-01' }
+          : { Authorization: `Bearer ${rec._apiKey}` };
+        const modelsUrl = rec.baseUrl.endsWith('/v1') || rec.baseUrl.includes('/v4')
+          ? `${rec.baseUrl}/models`
+          : `${rec.baseUrl}/v1/models`;
+        const r = await fetchJsonWithTimeout(modelsUrl, { method: 'GET', headers }, 9000);
+        if (r.ok) {
+          ok = true;
+          if (latencyMs === null) latencyMs = r.latencyMs;
+          if (Array.isArray(r.json?.data)) discoveredModelsCount = r.json.data.length;
+          lastError = '';
+        } else if (!ok) {
+          const msg = r.json?.error?.message || r.json?.message || `HTTP ${r.status}`;
+          lastError = redactKey(msg, rec._apiKey);
+          latencyMs = r.latencyMs;
+        }
+      } catch (err) {
+        if (!ok) lastError = redactKey(err?.message || err, rec._apiKey);
+      }
+    }
+
+    store.providers[rec.id] = {
+      ...(store.providers[rec.id] || { id: rec.id, name: rec.name, baseUrl: rec.baseUrl, apiKey: rec._apiKey }),
+      status: ok ? 'ok' : 'error',
+      latencyMs,
+      balanceText: balanceText || (ok ? '连通正常' : ''),
+      discoveredModelsCount,
+      lastError: ok ? '' : lastError,
+      lastCheckedAt: new Date().toISOString(),
+    };
+  }
+
+  writeVaultStore(store);
+  return { tested: targets.length, state: getExternalProvidersPublic() };
+}
+
+export async function invokeExternalModel({ providerId, model, prompt, system, maxTokens = 2048, temperature = 0.3 }) {
+  const store = readVaultStore();
+  const all = getAllInternalProviders(store);
+  const chosenId = String(providerId || store.webTaskProviderId || '').trim().toLowerCase();
+  const rec = chosenId
+    ? all.find((p) => p.id === chosenId)
+    : all.find((p) => p.hasKey && p.enabled);
+
+  if (!rec || !rec.hasKey) {
+    throw new Error('未找到可用的外部厂商 API Key，请先在 Models & Usage 右下角「扩展 API 池」子页配置官方 API Key。');
+  }
+  const targetModel = String(model || rec.defaultModel || rec.models[0] || '').trim();
+  if (!targetModel) {
+    throw new Error(`厂商 "${rec.name}" 尚未配置默认模型 ID。`);
+  }
+
+  if (rec.protocol === 'anthropic') {
+    const url = `${rec.baseUrl}/messages`;
+    const body = {
+      model: targetModel,
+      max_tokens: Number(maxTokens) || 2048,
+      messages: [{ role: 'user', content: String(prompt || '') }],
+    };
+    if (system) body.system = String(system);
+    const r = await fetchJsonWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': rec._apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify(body),
+      },
+      60000
+    );
+    if (!r.ok) {
+      throw new Error(`${rec.name} 调用失败 (HTTP ${r.status}): ${redactKey(r.json?.error?.message || r.text, rec._apiKey)}`);
+    }
+    const text = (r.json?.content || []).map((c) => c.text || '').join('\n').trim();
+    return {
+      providerId: rec.id,
+      providerName: rec.name,
+      model: targetModel,
+      latencyMs: r.latencyMs,
+      usage: r.json?.usage || null,
+      text,
+    };
+  }
+
+  // Standard OpenAI-compatible /chat/completions
+  const url = rec.baseUrl.endsWith('/v1') || rec.baseUrl.includes('/v4')
+    ? `${rec.baseUrl}/chat/completions`
+    : `${rec.baseUrl}/v1/chat/completions`;
+  const messages = [];
+  if (system) messages.push({ role: 'system', content: String(system) });
+  messages.push({ role: 'user', content: String(prompt || '') });
+
+  const r = await fetchJsonWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${rec._apiKey}`,
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        messages,
+        max_tokens: Number(maxTokens) || 2048,
+        temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.3,
+      }),
+    },
+    60000
+  );
+  if (!r.ok) {
+    throw new Error(`${rec.name} 调用失败 (HTTP ${r.status}): ${redactKey(r.json?.error?.message || r.text, rec._apiKey)}`);
+  }
+  const text = String(r.json?.choices?.[0]?.message?.content || '').trim();
+  return {
+    providerId: rec.id,
+    providerName: rec.name,
+    model: targetModel,
+    latencyMs: r.latencyMs,
+    usage: r.json?.usage || null,
+    text,
+  };
+}

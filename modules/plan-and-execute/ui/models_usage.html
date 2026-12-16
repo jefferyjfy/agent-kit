@@ -738,6 +738,381 @@
     }
     .toast.show { opacity: 1; transform: translateY(0); }
     .hidden { display: none !important; }
+
+    /* ====== Corner External API Dock (Unobtrusive · Main 3-Pool Hero Untouched) ====== */
+    .corner-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-2);
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .corner-trigger:hover {
+      color: var(--text-1);
+      border-color: var(--border-strong);
+      background: var(--bg-hover);
+    }
+    .corner-dock-wrap {
+      display: flex;
+      justify-content: flex-end;
+      padding-top: 2px;
+    }
+    .corner-dock {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(19, 19, 23, 0.85);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+    }
+    .corner-dock:hover {
+      color: var(--text-1);
+      border-color: var(--border-strong);
+      background: var(--bg-hover);
+    }
+    .corner-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .corner-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .corner-badge {
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--bg-chip);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ====== Multi-Subpage Studio (Cherry Studio × LobeHub × New API Aesthetic) ====== */
+    .subpage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .subpage-crumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-back {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-2);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .btn-back:hover { color: var(--text-1); border-color: var(--border-strong); background: var(--bg-hover); }
+    .seg-tabs {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      gap: 3px;
+    }
+    .seg-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .seg-tab:hover { color: var(--text-1); }
+    .seg-tab.active {
+      background: #23232c;
+      color: var(--text-1);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    }
+
+    .studio-split {
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+    @media (max-width: 600px) {
+      .studio-split { grid-template-columns: 1fr; }
+    }
+    .prov-rail {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .rail-search {
+      width: 100%;
+      background: var(--bg-page);
+      border: 1px solid var(--border);
+      color: var(--text-1);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+    .rail-search:focus { border-color: var(--border-strong); }
+    .rail-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .rail-item {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 7px 8px;
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      transition: all 0.12s ease;
+    }
+    .rail-item:hover { background: var(--bg-hover); color: var(--text-1); }
+    .rail-item.active {
+      background: rgba(255, 255, 255, 0.055);
+      border-color: var(--border-strong);
+      color: var(--text-1);
+    }
+    .rail-item-l {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .rail-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+    }
+    .rail-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .rail-stat {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .rail-stat.st-ok { background: rgba(52, 211, 153, 0.14); color: var(--accent-codex); }
+    .rail-stat.st-cfg { background: rgba(96, 165, 250, 0.14); color: var(--accent-gemini); }
+    .rail-stat.st-err { background: rgba(248, 113, 113, 0.14); color: var(--accent-danger); }
+    .rail-stat.st-none { color: var(--text-3); }
+    .btn-add-custom {
+      width: 100%;
+      margin-top: 2px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px dashed var(--border-strong);
+      background: transparent;
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .btn-add-custom:hover { color: var(--text-1); background: var(--bg-hover); border-style: solid; }
+
+    .prov-detail {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .pd-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .pd-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .pd-title { font-size: 14.5px; font-weight: 600; color: var(--text-1); }
+    .pd-field { display: flex; flex-direction: column; gap: 5px; }
+    .pd-label {
+      font-size: 11.5px;
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .pd-input-row { display: flex; gap: 6px; align-items: center; }
+    .pd-input, .pd-select {
+      width: 100%;
+      background: var(--bg-page);
+      border: 1px solid var(--border);
+      color: var(--text-1);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+    }
+    .pd-input:focus, .pd-select:focus { border-color: #4f7cff; }
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+    .model-chip {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-page);
+      color: var(--text-2);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11.5px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .model-chip:hover { color: var(--text-1); border-color: var(--border-strong); }
+    .model-chip.active {
+      background: rgba(96, 165, 250, 0.14);
+      border-color: rgba(96, 165, 250, 0.45);
+      color: #93c5fd;
+      font-weight: 600;
+    }
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 11px;
+      border-radius: 9px;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+    }
+    .status-strip.st-ok { border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.07); color: #6ee7b7; }
+    .status-strip.st-err { border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.07); color: #fca5a5; }
+    .pd-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+    }
+    .btn-accent {
+      appearance: none;
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      background: rgba(96, 165, 250, 0.16);
+      color: #dbeafe;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .btn-accent:hover { background: rgba(96, 165, 250, 0.26); }
+    .btn-danger-subtle {
+      appearance: none;
+      border: 1px solid rgba(248, 113, 113, 0.28);
+      background: transparent;
+      color: #fca5a5;
+      font-family: inherit;
+      font-size: 11.5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .btn-danger-subtle:hover { background: rgba(248, 113, 113, 0.12); }
+
+    .tele-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 560px) {
+      .tele-grid { grid-template-columns: 1fr; }
+    }
+    .tele-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .tele-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .tele-bal { font-size: 15px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
+    .tele-meta { font-size: 11px; color: var(--text-3); display: flex; justify-content: space-between; gap: 6px; }
+    .vault-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-2);
+    }
+    .vault-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      padding: 6px 9px;
+      border-radius: 7px;
+      background: var(--bg-page);
+      border: 1px solid var(--border);
+      color: var(--text-1);
+      word-break: break-all;
+    }
   </style>
 </head>
 <body>
@@ -859,6 +1234,14 @@ container holding the app. Specify either width or maxWidth, and either height o
       let openRoleMenu = null;
       let canUpdateContext = false;
       let toastTimer = null;
+
+      // Multi-subpage state for quiet corner External Official API Pool
+      let activeView = 'main'; // 'main' | 'providers'
+      let activeSubpage = 'catalog'; // 'catalog' | 'telemetry' | 'vault'
+      let selectedProviderId = 'deepseek';
+      let providerSearch = '';
+      let creatingCustom = false;
+      let showRawKeyInput = false;
 
       document.addEventListener('click', (e) => {
         if (openRoleMenu && !e.target.closest('.role-dd')) {
@@ -1238,6 +1621,347 @@ container holding the app. Specify either width or maxWidth, and either height o
             '</div>'
           : '';
 
+        const extState = snapshot.externalProviders || {
+          vaultPath: '~/.agent-vault/external_providers.json',
+          webTaskProviderId: '',
+          configuredCount: 0,
+          healthyCount: 0,
+          totalCount: 0,
+          providers: [],
+        };
+        const extProviders = Array.isArray(extState.providers) ? extState.providers : [];
+
+        // ===== SUBPAGE STUDIO: External Official API Pool (Cherry Studio × LobeHub × New API) =====
+        if (activeView === 'providers') {
+          if (!creatingCustom && !extProviders.some((p) => p.id === selectedProviderId) && extProviders.length > 0) {
+            selectedProviderId = extProviders[0].id;
+          }
+          const selProv = creatingCustom
+            ? {
+                id: '',
+                name: '',
+                tag: '自定义 OpenAI 兼容',
+                color: '#a78bfa',
+                protocol: 'openai',
+                baseUrl: 'http://127.0.0.1:11434/v1',
+                defaultModel: '',
+                models: [],
+                docsUrl: '',
+                builtin: false,
+                enabled: true,
+                hasKey: false,
+                keyMask: '',
+                status: 'unconfigured',
+                latencyMs: null,
+                balanceText: '',
+                lastError: '',
+              }
+            : extProviders.find((p) => p.id === selectedProviderId) || extProviders[0] || null;
+
+          const filteredProvs = extProviders.filter((p) => {
+            const q = providerSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              String(p.name || '').toLowerCase().includes(q) ||
+              String(p.id || '').toLowerCase().includes(q) ||
+              String(p.tag || '').toLowerCase().includes(q)
+            );
+          });
+
+          const railItemsHtml = filteredProvs
+            .map((p) => {
+              const active = !creatingCustom && selProv && selProv.id === p.id;
+              let stCls = 'st-none';
+              let stTxt = '未配';
+              if (p.hasKey) {
+                if (p.status === 'ok') {
+                  stCls = 'st-ok';
+                  stTxt = p.balanceText && p.balanceText !== '连通正常' ? p.balanceText : '已连';
+                } else if (p.status === 'error') {
+                  stCls = 'st-err';
+                  stTxt = '异常';
+                } else {
+                  stCls = 'st-cfg';
+                  stTxt = '已存';
+                }
+              }
+              return (
+                '<button type="button" class="rail-item' + (active ? ' active' : '') + '" data-sel-prov="' + esc(p.id) + '">' +
+                  '<span class="rail-item-l">' +
+                    '<span class="rail-dot" style="background:' + esc(p.color || '#60a5fa') + '"></span>' +
+                    '<span class="rail-name">' + esc(p.shortName || p.name) + '</span>' +
+                  '</span>' +
+                  '<span class="rail-stat ' + stCls + '">' + esc(stTxt) + '</span>' +
+                '</button>'
+              );
+            })
+            .join('');
+
+          let bodyHtml = '';
+          if (activeSubpage === 'catalog' && selProv) {
+            const modelChipsHtml = (selProv.models || [])
+              .map(
+                (m) =>
+                  '<button type="button" class="model-chip' + (selProv.defaultModel === m ? ' active' : '') + '" data-pick-model="' + esc(m) + '">' +
+                    esc(m) +
+                    (selProv.defaultModel === m ? ' ✓' : '') +
+                  '</button>'
+              )
+              .join('');
+
+            const statusCls = selProv.status === 'ok' ? 'st-ok' : selProv.status === 'error' ? 'st-err' : '';
+            const statusSummary = selProv.status === 'ok'
+              ? '✓ 连通正常' +
+                (selProv.latencyMs !== null ? ' · ' + selProv.latencyMs + 'ms' : '') +
+                (selProv.balanceText ? ' · 余额/状态: ' + selProv.balanceText : '') +
+                (selProv.discoveredModelsCount ? ' · ' + selProv.discoveredModelsCount + ' 个可用模型' : '')
+              : selProv.status === 'error'
+                ? '✕ 连接失败：' + (selProv.lastError || '请检查 API Key 或 Base URL')
+                : selProv.hasKey
+                  ? '🔐 密钥已锁存本机保险箱（' + selProv.keyMask + '），点击右侧测速即可验证余额与延迟'
+                  : '尚未配置 API Key（填入官网 API Key 后仅保存在本机加密保险箱）';
+
+            bodyHtml =
+              '<div class="studio-split">' +
+                '<aside class="prov-rail">' +
+                  '<input type="text" class="rail-search" id="inp-prov-search" placeholder="筛选厂商 (DeepSeek/OpenAI…)" value="' + esc(providerSearch) + '" />' +
+                  '<div class="rail-list">' + railItemsHtml + '</div>' +
+                  '<button type="button" class="btn-add-custom" id="btn-new-custom">+ 添加自定义 OpenAI 兼容</button>' +
+                '</aside>' +
+                '<section class="prov-detail">' +
+                  '<div class="pd-head">' +
+                    '<div class="pd-title-wrap">' +
+                      '<span class="rail-dot" style="width:9px;height:9px;background:' + esc(selProv.color || '#a78bfa') + '"></span>' +
+                      '<span class="pd-title">' + esc(creatingCustom ? '新增自定义 OpenAI 兼容端点' : selProv.name) + '</span>' +
+                      '<span class="pill-tag">' + esc(selProv.tag) + '</span>' +
+                    '</div>' +
+                    '<div style="display:flex;align-items:center;gap:8px;">' +
+                      (selProv.docsUrl ? '<a href="' + esc(selProv.docsUrl) + '" target="_blank" rel="noreferrer" class="btn btn-subtle" style="padding:3px 9px;font-size:11px;text-decoration:none;">官网获取 Key ↗</a>' : '') +
+                      '<label class="toggle" title="启用该厂商"><input type="checkbox" id="chk-prov-enabled"' + (selProv.enabled ? ' checked' : '') + '><span class="toggle-slider"></span></label>' +
+                    '</div>' +
+                  '</div>' +
+
+                  (creatingCustom
+                    ? '<div class="pd-field">' +
+                        '<div class="pd-label"><span>自定义名称</span><span>例如：本地 Ollama / 腾讯云 TokenHub / 自建网关</span></div>' +
+                        '<input type="text" class="pd-input" id="inp-prov-name" placeholder="输入显示名称" value="' + esc(selProv.name) + '" />' +
+                      '</div>'
+                    : '') +
+
+                  '<div class="pd-field">' +
+                    '<div class="pd-label">' +
+                      '<span>API Key（本机 SID 加密保险箱，绝不入 Git）</span>' +
+                      '<span>' + (selProv.hasKey ? '当前已存 ' + esc(selProv.keyMask) : '未配置') + '</span>' +
+                    '</div>' +
+                    '<div class="pd-input-row">' +
+                      '<input type="' + (showRawKeyInput ? 'text' : 'password') + '" class="pd-input" id="inp-prov-key" autocomplete="off" placeholder="' + (selProv.hasKey ? '留空则保留已存密钥 (' + esc(selProv.keyMask) + ')' : '粘贴官方 API Key (sk-...)') + '" />' +
+                      '<button type="button" class="btn btn-subtle" style="padding:6px 10px;white-space:nowrap;" id="btn-toggle-key-vis">' + (showRawKeyInput ? '隐藏' : '显示') + '</button>' +
+                    '</div>' +
+                  '</div>' +
+
+                  '<div style="display:grid;grid-template-columns:1fr 124px;gap:8px;">' +
+                    '<div class="pd-field">' +
+                      '<div class="pd-label"><span>API Base URL</span></div>' +
+                      '<input type="text" class="pd-input" id="inp-prov-url" value="' + esc(selProv.baseUrl) + '" placeholder="https://api.deepseek.com" />' +
+                    '</div>' +
+                    '<div class="pd-field">' +
+                      '<div class="pd-label"><span>协议格式</span></div>' +
+                      '<select class="pd-select" id="sel-prov-proto">' +
+                        '<option value="openai"' + (selProv.protocol !== 'anthropic' ? ' selected' : '') + '>OpenAI 兼容</option>' +
+                        '<option value="anthropic"' + (selProv.protocol === 'anthropic' ? ' selected' : '') + '>Anthropic</option>' +
+                      '</select>' +
+                    '</div>' +
+                  '</div>' +
+
+                  '<div class="pd-field">' +
+                    '<div class="pd-label"><span>默认模型 ID（点击下方胶囊切换或直接输入）</span></div>' +
+                    '<input type="text" class="pd-input" id="inp-prov-model" value="' + esc(selProv.defaultModel) + '" placeholder="例如 deepseek-chat / gpt-4.1" />' +
+                    (modelChipsHtml ? '<div class="chip-wrap" style="margin-top:4px;">' + modelChipsHtml + '</div>' : '') +
+                  '</div>' +
+
+                  '<div class="status-strip ' + statusCls + '"><span>' + esc(statusSummary) + '</span></div>' +
+
+                  '<div class="pd-actions">' +
+                    '<div style="display:flex;gap:8px;">' +
+                      '<button type="button" class="btn-accent" id="btn-save-prov"' + (busy ? ' disabled' : '') + '>保存至本机保险箱</button>' +
+                      (!creatingCustom ? '<button type="button" class="btn" id="btn-test-prov"' + (busy ? ' disabled' : '') + '>测速与查余额</button>' : '') +
+                    '</div>' +
+                    (!creatingCustom && (selProv.hasKey || !selProv.builtin)
+                      ? '<button type="button" class="btn-danger-subtle" id="btn-del-prov"' + (busy ? ' disabled' : '') + '>' + (selProv.builtin ? '清除已存密钥' : '删除此自定义厂商') + '</button>'
+                      : '') +
+                  '</div>' +
+                '</section>' +
+              '</div>';
+          } else if (activeSubpage === 'telemetry') {
+            const configured = extProviders.filter((p) => p.hasKey);
+            const routeOpts =
+              '<option value=""' + (!extState.webTaskProviderId ? ' selected' : '') + '>不启用（始终只用主力 Gemini / Claude / Codex）</option>' +
+              configured
+                .map(
+                  (p) =>
+                    '<option value="' + esc(p.id) + '"' + (extState.webTaskProviderId === p.id ? ' selected' : '') + '>' +
+                      esc(p.name) + ' · ' + esc(p.defaultModel || '-') +
+                    '</option>'
+                )
+                .join('');
+
+            const cardsHtml = configured.length
+              ? '<div class="tele-grid">' +
+                  configured
+                    .map((p) => {
+                      const ok = p.status === 'ok';
+                      const err = p.status === 'error';
+                      return (
+                        '<div class="tele-card">' +
+                          '<div class="tele-top">' +
+                            '<span style="display:flex;align-items:center;gap:7px;font-weight:600;color:var(--text-1);"><span class="rail-dot" style="background:' + esc(p.color) + '"></span>' + esc(p.name) + '</span>' +
+                            '<span class="rail-stat ' + (ok ? 'st-ok' : err ? 'st-err' : 'st-cfg') + '">' + (ok ? (p.latencyMs !== null ? p.latencyMs + 'ms' : 'OK') : err ? '异常' : '待测') + '</span>' +
+                          '</div>' +
+                          '<div class="tele-bal">' + esc(p.balanceText || (ok ? '连通正常' : err ? '检测失败' : '点击刷新检测')) + '</div>' +
+                          '<div class="tele-meta"><span>模型 ' + esc(p.defaultModel || '-') + '</span><span>' + esc(p.keyMask) + '</span></div>' +
+                        '</div>'
+                      );
+                    })
+                    .join('') +
+                '</div>'
+              : '<div class="card" style="padding:20px;text-align:center;color:var(--text-3);">暂无已接入的外部官方 API 厂商。请先在「厂商目录」子页填入任意官方 API Key（如 DeepSeek、SiliconFlow、Kimi、OpenAI、腾讯混元）。</div>';
+
+            bodyHtml =
+              '<div class="card" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+                '<div class="role-meta">' +
+                  '<span class="role-title">辅助联网总结 / 轻量调用路由（external_model_ask）</span>' +
+                  '<span class="role-sub">仅在明确调用辅助外部模型时生效，绝不打扰你主力用的 Gemini 4 / Claude 5.5 / Codex Plus</span>' +
+                '</div>' +
+                '<select class="pd-select" id="sel-web-route" style="width:auto;min-width:220px;">' + routeOpts + '</select>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+                '<div class="section-head" style="padding:0;"><span>已接入官方 API 余额与延迟监控（' + configured.length + ' 家）</span></div>' +
+                '<button type="button" class="btn" id="btn-test-all"' + (busy || configured.length === 0 ? ' disabled' : '') + '>一键全部测速 / 刷余额</button>' +
+              '</div>' +
+              cardsHtml;
+          } else {
+            bodyHtml =
+              '<div class="vault-box">' +
+                '<div style="font-size:14px;font-weight:600;color:var(--text-1);">🔒 本机加密保险箱 &amp; 合规隔离说明</div>' +
+                '<div>所有外部官方 API Key 仅写入你本机当前 Windows 账户 SID 锁权的独立保险箱文件，<b>绝不写入插件 .state/、绝不出现在 agent-kit Git 仓库、也绝不会以明文回传进 AI 对话框</b>：</div>' +
+                '<div class="vault-code">' + esc(extState.vaultPath || '~/.agent-vault/external_providers.json') + '</div>' +
+                '<div>• <b>与 Codex Plus 纯会员锁完全物理隔离</b>：外部 API Key 不会注入全局环境变量，Codex Plus 依然保持 0 信用卡计费与 98% 自动熔断。</div>' +
+                '<div>• <b>支持官方余额直查的厂商</b>：DeepSeek 官网、SiliconFlow 硅基流动、Kimi/Moonshot、OpenRouter 均走各自官方余额接口实时展示余量。</div>' +
+                '<div>• <b>合规扩展任意标准服务</b>：在「厂商目录 → + 添加自定义 OpenAI 兼容」中，可自由接入本地 Ollama / LM Studio / 腾讯云 TokenHub / 官方 OpenAPI 网关，仅支持标准合规 <code>/v1/chat/completions</code> 协议。</div>' +
+              '</div>';
+          }
+
+          root.innerHTML =
+            '<header class="subpage-head">' +
+              '<div class="subpage-crumb">' +
+                '<button type="button" class="btn-back" id="btn-back-tri">← 返回主力三模型</button>' +
+                '<div>' +
+                  '<div style="font-size:15px;font-weight:600;color:var(--text-1);">扩展官方 API 池</div>' +
+                  '<div style="font-size:11px;color:var(--text-3);">角落次级工作台 · 不占主力 Gemini / GPT / Claude 版面</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="seg-tabs">' +
+                '<button type="button" class="seg-tab' + (activeSubpage === 'catalog' ? ' active' : '') + '" data-subpage="catalog">厂商目录</button>' +
+                '<button type="button" class="seg-tab' + (activeSubpage === 'telemetry' ? ' active' : '') + '" data-subpage="telemetry">余额与路由</button>' +
+                '<button type="button" class="seg-tab' + (activeSubpage === 'vault' ? ' active' : '') + '" data-subpage="vault">保险箱安全</button>' +
+              '</div>' +
+            '</header>' +
+            bodyHtml;
+
+          // Bind Subpage Events
+          document.getElementById('btn-back-tri')?.addEventListener('click', () => {
+            activeView = 'main';
+            creatingCustom = false;
+            showRawKeyInput = false;
+            render();
+          });
+          document.querySelectorAll('[data-subpage]').forEach((b) => {
+            b.addEventListener('click', () => {
+              activeSubpage = b.getAttribute('data-subpage') || 'catalog';
+              render();
+            });
+          });
+          document.getElementById('inp-prov-search')?.addEventListener('input', (e) => {
+            providerSearch = e.target.value || '';
+            render();
+            const el = document.getElementById('inp-prov-search');
+            if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+          });
+          document.querySelectorAll('[data-sel-prov]').forEach((b) => {
+            b.addEventListener('click', () => {
+              creatingCustom = false;
+              showRawKeyInput = false;
+              selectedProviderId = b.getAttribute('data-sel-prov') || 'deepseek';
+              render();
+            });
+          });
+          document.getElementById('btn-new-custom')?.addEventListener('click', () => {
+            creatingCustom = true;
+            showRawKeyInput = false;
+            render();
+          });
+          document.getElementById('btn-toggle-key-vis')?.addEventListener('click', () => {
+            showRawKeyInput = !showRawKeyInput;
+            render();
+          });
+          document.querySelectorAll('[data-pick-model]').forEach((b) => {
+            b.addEventListener('click', () => {
+              const inp = document.getElementById('inp-prov-model');
+              if (inp) inp.value = b.getAttribute('data-pick-model') || '';
+              document.querySelectorAll('[data-pick-model]').forEach((x) => x.classList.toggle('active', x === b));
+            });
+          });
+          document.getElementById('btn-save-prov')?.addEventListener('click', async () => {
+            const payload = {
+              id: creatingCustom ? '' : selProv?.id || '',
+              name: creatingCustom ? (document.getElementById('inp-prov-name')?.value || '').trim() : selProv?.name,
+              baseUrl: (document.getElementById('inp-prov-url')?.value || '').trim(),
+              protocol: document.getElementById('sel-prov-proto')?.value || 'openai',
+              defaultModel: (document.getElementById('inp-prov-model')?.value || '').trim(),
+              enabled: Boolean(document.getElementById('chk-prov-enabled')?.checked),
+            };
+            const rawKey = (document.getElementById('inp-prov-key')?.value || '').trim();
+            if (rawKey) payload.apiKey = rawKey;
+            const res = await callTool('external_provider_save', payload);
+            if (res && !res.isError) {
+              if (res.structuredContent?.lastAction?.savedId) {
+                selectedProviderId = res.structuredContent.lastAction.savedId;
+              }
+              creatingCustom = false;
+              showRawKeyInput = false;
+              showToast('已安全写入本机保险箱');
+              render();
+            }
+          });
+          document.getElementById('btn-test-prov')?.addEventListener('click', async () => {
+            if (!selProv?.id) return;
+            await callTool('external_provider_test', { id: selProv.id });
+            showToast('连通性与余额检测完成');
+          });
+          document.getElementById('btn-del-prov')?.addEventListener('click', async () => {
+            if (!selProv?.id) return;
+            await callTool('external_provider_delete', { id: selProv.id });
+            showToast(selProv.builtin ? '已清空本地保存的密钥' : '已删除自定义厂商');
+          });
+          document.getElementById('btn-test-all')?.addEventListener('click', async () => {
+            await callTool('external_provider_test', { id: 'all' });
+            showToast('全部已配置厂商测速与余额已刷新');
+          });
+          document.getElementById('sel-web-route')?.addEventListener('change', async (e) => {
+            await callTool('external_provider_set_route', { providerId: e.target.value || '' });
+            showToast(e.target.value ? '辅助外部 API 路由已更新' : '已切回仅使用主力三模型');
+          });
+          return;
+        }
+
+        // Quiet corner dock dots (only configured providers, or 3 subtle muted brand dots when 0)
+        const cornerDots = (extProviders.filter((p) => p.hasKey).length > 0
+          ? extProviders.filter((p) => p.hasKey).slice(0, 5)
+          : extProviders.slice(0, 3)
+        )
+          .map((p) => '<span class="corner-dot" style="background:' + esc(p.hasKey ? p.color : '#52525b') + '"></span>')
+          .join('');
+
         root.innerHTML =
           '<header class="topbar">' +
             '<div class="topbar-left">' +
@@ -1245,6 +1969,11 @@ container holding the app. Specify either width or maxWidth, and either height o
               '<div class="page-sub">主对话框模型由右上角自选 · 下方控制子 Agent 分工与 Codex 执行模型</div>' +
             '</div>' +
             '<div class="topbar-actions">' +
+              '<button type="button" class="corner-trigger" id="btn-open-ext-top" title="在独立子页管理 DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 混元等官方 API">' +
+                '<span class="corner-dots">' + cornerDots + '</span>' +
+                '<span>API 池</span>' +
+                '<span class="corner-badge">' + extState.configuredCount + '</span>' +
+              '</button>' +
               '<button type="button" class="btn" id="btn-refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? '同步中…' : '刷新') + '</button>' +
             '</div>' +
           '</header>' +
@@ -1325,9 +2054,24 @@ container holding the app. Specify either width or maxWidth, and either height o
               '</div>' +
               advDrawerHtml +
             '</div>' +
+          '</div>' +
+
+          '<div class="corner-dock-wrap">' +
+            '<button type="button" class="corner-dock" id="btn-open-ext-corner">' +
+              '<span class="corner-dots">' + cornerDots + '</span>' +
+              '<span>扩展官方 API 池（DeepSeek / OpenAI / Kimi / 硅基流动 / 自定义）</span>' +
+              '<span class="corner-badge">' + extState.configuredCount + ' 已接 ↗</span>' +
+            '</button>' +
           '</div>';
 
         // Bindings
+        const openExtSubpage = () => {
+          activeView = 'providers';
+          activeSubpage = 'catalog';
+          render();
+        };
+        document.getElementById('btn-open-ext-top')?.addEventListener('click', openExtSubpage);
+        document.getElementById('btn-open-ext-corner')?.addEventListener('click', openExtSubpage);
         document.getElementById('btn-refresh')?.addEventListener('click', async () => {
           await callTool('usage_get_snapshot', { refresh: true });
           showToast('额度与配置已刷新');

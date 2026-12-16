@@ -19,6 +19,7 @@ const PLUGIN_ROOT = path.resolve(__dirname, '..', '..');
 const TODO_STORE_FILE = path.join(PLUGIN_ROOT, '.state', 'todo_boards.json');
 
 const USAGE_AGG_PATH = path.join(PLUGIN_ROOT, 'bin', 'usage_aggregator.mjs');
+const EXTERNAL_PROVIDERS_PATH = path.join(PLUGIN_ROOT, 'bin', 'external_providers.mjs');
 const USAGE_CACHE_TTL_MS = 8000;
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -34,6 +35,17 @@ function loadUsageMod() {
     });
   }
   return usageModPromise;
+}
+
+let extProvPromise = null;
+function loadExtProvMod() {
+  if (!extProvPromise) {
+    extProvPromise = import(pathToFileURL(EXTERNAL_PROVIDERS_PATH).href).catch((err) => {
+      extProvPromise = null;
+      throw err;
+    });
+  }
+  return extProvPromise;
 }
 
 const usageCache = { value: null, at: 0, inflight: null, lastError: null };
@@ -681,6 +693,13 @@ async function buildCockpitSnapshot(rawConvId) {
 
   const usage = usageOrUnavailable(await usagePromise);
   const codexSessions = Array.isArray(usage?.codex?.recentSessions) ? usage.codex.recentSessions.slice(0, 6) : [];
+  let externalProviders = null;
+  try {
+    const ext = await loadExtProvMod();
+    externalProviders = ext.getExternalProvidersPublic();
+  } catch {
+    externalProviders = null;
+  }
 
   return {
     conversationId: convId,
@@ -690,6 +709,7 @@ async function buildCockpitSnapshot(rawConvId) {
     messages: messages.slice(-60),
     usage,
     codexSessions,
+    externalProviders,
     serverTime: new Date().toISOString(),
   };
 }
@@ -741,6 +761,55 @@ app.api('/api/codex/plus-lock', async (data) => {
     const settings = Object.keys(patch).length > 0 ? mod.updatePlusLockSettings(patch) : null;
     const usage = usageOrUnavailable(await getUsage({ force: true }));
     return { ok: true, settings, repair, usage };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/external-providers', async () => {
+  try {
+    const ext = await loadExtProvMod();
+    return { ok: true, externalProviders: ext.getExternalProvidersPublic() };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'GET');
+
+app.api('/api/external-providers/save', async (data) => {
+  try {
+    const ext = await loadExtProvMod();
+    const res = ext.saveExternalProvider(data || {});
+    return { ok: true, savedId: res.savedId, externalProviders: res.state };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/external-providers/delete', async (data) => {
+  try {
+    const ext = await loadExtProvMod();
+    const state = ext.deleteExternalProvider(data?.id);
+    return { ok: true, externalProviders: state };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/external-providers/test', async (data) => {
+  try {
+    const ext = await loadExtProvMod();
+    const res = await ext.testExternalProvider(data?.id || 'all');
+    return { ok: true, tested: res.tested, externalProviders: res.state };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/external-providers/route', async (data) => {
+  try {
+    const ext = await loadExtProvMod();
+    const state = ext.setWebTaskProvider(data?.providerId || '');
+    return { ok: true, externalProviders: state };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }

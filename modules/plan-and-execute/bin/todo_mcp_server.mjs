@@ -29,6 +29,7 @@ const MODELS_USAGE_HTML = process.env.MODELS_USAGE_APP_HTML
   ? path.resolve(process.env.MODELS_USAGE_APP_HTML)
   : path.join(PLUGIN_ROOT, 'ui', 'models_usage.html');
 const AGGREGATOR_PATH = path.join(__dirname, 'usage_aggregator.mjs');
+const EXTERNAL_PROVIDERS_PATH = path.join(__dirname, 'external_providers.mjs');
 const SNAPSHOT_CACHE_TTL_MS = 4000;
 
 const STATE_DIR = process.env.TODO_STATE_DIR
@@ -940,6 +941,87 @@ const USAGE_TOOLS = [
     },
     _meta: APP_ONLY_META,
   },
+  {
+    name: 'external_providers_list',
+    title: 'List external official API providers (app-only)',
+    description:
+      'App-only: list built-in official API provider presets (DeepSeek, OpenAI, Anthropic, SiliconFlow, Kimi, Zhipu, DashScope, OpenRouter, Hunyuan) and custom OpenAI-compatible endpoints stored in ~/.agent-vault/external_providers.json (keys masked).',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'external_provider_save',
+    title: 'Save external API provider config (app-only)',
+    description:
+      'App-only: save or update an official or custom OpenAI-compatible API provider in ~/.agent-vault/external_providers.json (SID ACL / 0600). Raw API keys are never returned.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        name: { type: 'string' },
+        shortName: { type: 'string' },
+        tag: { type: 'string' },
+        color: { type: 'string' },
+        protocol: { type: 'string', enum: ['openai', 'anthropic'] },
+        baseUrl: { type: 'string' },
+        apiKey: { type: 'string' },
+        clearKey: { type: 'boolean' },
+        defaultModel: { type: 'string' },
+        models: { type: 'array', items: { type: 'string' } },
+        enabled: { type: 'boolean' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'external_provider_delete',
+    title: 'Reset or delete external API provider (app-only)',
+    description: 'App-only: clear saved API key for a built-in provider or delete a custom OpenAI-compatible provider.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' } },
+      required: ['id'],
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'external_provider_test',
+    title: 'Test external API provider connectivity & official balance (app-only)',
+    description: 'App-only: ping one provider (id) or all configured providers (id="all") to check latency and official account balance.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' } },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'external_provider_set_route',
+    title: 'Set auxiliary external API route (app-only)',
+    description: 'App-only: assign an enabled external official API provider as the default auxiliary offload route for external_model_ask.',
+    inputSchema: {
+      type: 'object',
+      properties: { providerId: { type: 'string' } },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'external_model_ask',
+    title: 'Call configured external official API provider',
+    description:
+      'Send a prompt to a user-configured official external AI provider (DeepSeek, OpenAI API, Anthropic API, SiliconFlow, Kimi, GLM, Qwen, OpenRouter, Hunyuan, or custom OpenAI-compatible endpoint) stored in ~/.agent-vault/external_providers.json.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        providerId: { type: 'string', description: 'Optional provider ID (defaults to configured auxiliary route or first enabled provider).' },
+        model: { type: 'string', description: 'Optional model override.' },
+        system: { type: 'string', description: 'Optional system prompt.' },
+        prompt: { type: 'string', description: 'User prompt to send.' },
+        maxTokens: { type: 'number' },
+        temperature: { type: 'number' },
+      },
+      required: ['prompt'],
+    },
+  },
 ];
 
 const USAGE_TOOL_NAMES = new Set(USAGE_TOOLS.map((t) => t.name));
@@ -966,12 +1048,25 @@ function loadAggregator() {
   return aggregatorPromise;
 }
 
+let externalProvidersPromise = null;
+function loadExternalProviders() {
+  if (!externalProvidersPromise) {
+    externalProvidersPromise = import(pathToFileURL(EXTERNAL_PROVIDERS_PATH).href).catch((err) => {
+      externalProvidersPromise = null;
+      throw err;
+    });
+  }
+  return externalProvidersPromise;
+}
+
 let snapshotCache = { at: 0, snapshot: null };
 
 async function getUsageSnapshot({ refresh = false } = {}) {
   const now = Date.now();
+  const extMod = await loadExternalProviders().catch(() => null);
+  const externalProviders = extMod ? extMod.getExternalProvidersPublic() : null;
   if (!refresh && snapshotCache.snapshot && now - snapshotCache.at < SNAPSHOT_CACHE_TTL_MS) {
-    return snapshotCache.snapshot;
+    return { ...snapshotCache.snapshot, externalProviders };
   }
   const agg = await loadAggregator();
   const snapshot = await agg.collectUsageSnapshot({
@@ -979,7 +1074,7 @@ async function getUsageSnapshot({ refresh = false } = {}) {
     persist: true,
   });
   snapshotCache = { at: Date.now(), snapshot };
-  return snapshot;
+  return { ...snapshot, externalProviders };
 }
 
 function fmtCountdown(iso) {
@@ -1130,6 +1225,81 @@ async function handleUsageTool(name, args) {
         ...snap,
         lastAction: { type: 'orchestra_update_roles', ok: true, roles },
       });
+    }
+
+    if (name === 'external_providers_list') {
+      const ext = await loadExternalProviders();
+      const externalProviders = ext.getExternalProvidersPublic();
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`已配置 ${externalProviders.configuredCount}/${externalProviders.totalCount} 个外部官方 API 厂商`, {
+        ...snap,
+        externalProviders,
+      });
+    }
+
+    if (name === 'external_provider_save') {
+      const ext = await loadExternalProviders();
+      const res = ext.saveExternalProvider(a);
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`外部 API 厂商「${res.savedId}」已安全保存至本机保险箱。`, {
+        ...snap,
+        externalProviders: res.state,
+        lastAction: { type: 'external_provider_save', ok: true, savedId: res.savedId },
+      });
+    }
+
+    if (name === 'external_provider_delete') {
+      const ext = await loadExternalProviders();
+      const state = ext.deleteExternalProvider(a.id);
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`已清理外部 API 厂商「${a.id}」配置。`, {
+        ...snap,
+        externalProviders: state,
+        lastAction: { type: 'external_provider_delete', ok: true, id: a.id },
+      });
+    }
+
+    if (name === 'external_provider_test') {
+      const ext = await loadExternalProviders();
+      const res = await ext.testExternalProvider(a.id || 'all');
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`已完成 ${res.tested} 个外部 API 厂商的连通性与官方余额检测。`, {
+        ...snap,
+        externalProviders: res.state,
+        lastAction: { type: 'external_provider_test', ok: true, tested: res.tested },
+      });
+    }
+
+    if (name === 'external_provider_set_route') {
+      const ext = await loadExternalProviders();
+      const state = ext.setWebTaskProvider(a.providerId || '');
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(
+        state.webTaskProviderId
+          ? `已将辅助外部 API 默认路由设为「${state.webTaskProviderId}」。`
+          : '已恢复仅使用主力三模型（未设置默认外部 API 路由）。',
+        {
+          ...snap,
+          externalProviders: state,
+          lastAction: { type: 'external_provider_set_route', ok: true, providerId: state.webTaskProviderId },
+        }
+      );
+    }
+
+    if (name === 'external_model_ask') {
+      const ext = await loadExternalProviders();
+      const res = await ext.invokeExternalModel({
+        providerId: a.providerId,
+        model: a.model,
+        system: a.system,
+        prompt: a.prompt,
+        maxTokens: a.maxTokens,
+        temperature: a.temperature,
+      });
+      return toolResult(
+        `[${res.providerName} · ${res.model} · ${res.latencyMs}ms]\n\n${res.text}`,
+        res
+      );
     }
   } catch (err) {
     return toolResult(`${name} 执行失败: ${err?.message || String(err)}`, null, true);

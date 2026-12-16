@@ -7,6 +7,12 @@
   let latestSnap = null;
   let latestUsage = null;
   let latestCodexSessions = [];
+  let latestExtState = null;
+  let lastExtHash = '';
+  let extSubpage = 'catalog'; // 'catalog' | 'telemetry'
+  let extSelectedId = 'deepseek';
+  let extCreatingCustom = false;
+  let extMsg = { kind: '', text: '' };
 
   // Models tab UI drafts (survive re-renders)
   const draft = { model: null, effort: null, max5h: null, max7d: null };
@@ -89,8 +95,12 @@
   function setTab(tab) {
     activeTab = tab || 'agents';
     document.querySelectorAll('.sub-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === activeTab));
-    for (const name of ['agents', 'models', 'feed']) {
+    document.getElementById('btn-open-ext-corner')?.classList.toggle('active', activeTab === 'providers');
+    for (const name of ['agents', 'models', 'feed', 'providers']) {
       document.getElementById(`view-${name}`)?.classList.toggle('active', activeTab === name);
+    }
+    if (activeTab === 'providers') {
+      renderExternalProviders(latestExtState);
     }
   }
   document.querySelectorAll('.sub-tab').forEach((btn) => {
@@ -98,6 +108,9 @@
   });
   document.querySelectorAll('[data-goto-tab]').forEach((el) => {
     el.addEventListener('click', () => setTab(el.getAttribute('data-goto-tab')));
+  });
+  document.getElementById('btn-open-ext-corner')?.addEventListener('click', () => {
+    setTab(activeTab === 'providers' ? 'models' : 'providers');
   });
 
   document.getElementById('btn-back-main')?.addEventListener('click', () => {
@@ -520,8 +533,158 @@
       ${renderFamilies('Claude Opus / Sonnet 5.5 配额', '◆', 'claude', cFams, ag?.pools?.claude)}
       ${renderCodex(usage.codex)}
       ${renderPlusLock(usage.codex)}
+      <div class="corner-foot-wrap">
+        <button type="button" class="corner-foot-btn" id="btn-models-corner-ext">
+          <span>扩展官方 API 池（DeepSeek / OpenAI / Kimi / 自定义）</span>
+          <span class="corner-mini-pill">${latestExtState?.configuredCount ?? 0} 已连 ↗</span>
+        </button>
+      </div>
       <div class="action-msg ${esc(actionMsg.kind)}" id="action-msg">${esc(actionMsg.text)}</div>`;
     bindModelsHandlers(usage);
+    container.querySelector('#btn-models-corner-ext')?.addEventListener('click', () => setTab('providers'));
+  }
+
+  function renderExternalProviders(extState) {
+    const pill = document.getElementById('ext-corner-count');
+    if (pill) pill.textContent = String(extState?.configuredCount ?? 0);
+    const root = document.getElementById('view-providers');
+    if (!root) return;
+    const providers = Array.isArray(extState?.providers) ? extState.providers : [];
+    if (!providers.length) {
+      root.innerHTML = `<div class="empty-box">正在加载本机外部官方 API 池…</div>`;
+      return;
+    }
+    if (!extCreatingCustom && !providers.some((p) => p.id === extSelectedId)) {
+      extSelectedId = providers[0].id;
+    }
+    const sel = extCreatingCustom
+      ? { id: '', name: '', tag: '自定义 OpenAI 兼容', color: '#a78bfa', protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', defaultModel: '', models: [], builtin: false, enabled: true, hasKey: false, keyMask: '', status: 'unconfigured', balanceText: '', lastError: '' }
+      : providers.find((p) => p.id === extSelectedId) || providers[0];
+
+    let innerHtml = '';
+    if (extSubpage === 'catalog') {
+      const chips = providers
+        .map((p) => {
+          const isAct = !extCreatingCustom && sel.id === p.id;
+          const badge = p.hasKey ? (p.status === 'ok' ? (p.balanceText && p.balanceText !== '连通正常' ? p.balanceText : '✓') : p.status === 'error' ? '!' : '●') : '';
+          return `<button type="button" class="ext-chip ${isAct ? 'active' : ''}" data-ext-sel="${esc(p.id)}"><span class="ext-dot" style="background:${esc(p.color)}"></span>${esc(p.shortName || p.name)}${badge ? ` <span class="corner-mini-pill">${esc(badge)}</span>` : ''}</button>`;
+        })
+        .join('') + `<button type="button" class="ext-chip ${extCreatingCustom ? 'active' : ''}" id="btn-ext-new">+ 自定义</button>`;
+
+      const modelBtns = (sel.models || [])
+        .map((m) => `<button type="button" class="eff-btn ${sel.defaultModel === m ? 'active' : ''}" data-ext-model="${esc(m)}">${esc(m)}</button>`)
+        .join('');
+      const stCls = sel.status === 'ok' ? 'ok' : sel.status === 'error' ? 'err' : '';
+      const stTxt = sel.status === 'ok'
+        ? `✓ 连通正常${sel.latencyMs !== null ? ' · ' + sel.latencyMs + 'ms' : ''}${sel.balanceText ? ' · ' + sel.balanceText : ''}`
+        : sel.status === 'error'
+          ? `✕ ${sel.lastError || '连接失败'}`
+          : sel.hasKey
+            ? `🔐 已加密存本机保险箱 (${sel.keyMask})`
+            : '填写官方 API Key，仅存入本机 SID 加密保险箱（绝不入 Git）';
+
+      innerHtml = `
+        <div class="ext-chips">${chips}</div>
+        <div class="m-card ext-form">
+          <div class="m-title"><span class="ext-dot" style="background:${esc(sel.color)}"></span> ${esc(extCreatingCustom ? '添加自定义 OpenAI 兼容端点' : sel.name)} <span class="m-sub">${esc(sel.tag)}</span></div>
+          ${extCreatingCustom ? `<div><div class="ext-label"><span>显示名称</span></div><input class="ext-input" id="sc-ext-name" placeholder="例如 Ollama / 腾讯云 TokenHub" /></div>` : ''}
+          <div>
+            <div class="ext-label"><span>API Key</span><span>${sel.hasKey ? esc(sel.keyMask) : '未配置'}</span></div>
+            <input type="password" class="ext-input" id="sc-ext-key" autocomplete="off" placeholder="${sel.hasKey ? '留空则保留现有密钥' : '粘贴官网 API Key (sk-...)'}" />
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 96px;gap:6px;">
+            <div><div class="ext-label"><span>Base URL</span></div><input class="ext-input" id="sc-ext-url" value="${esc(sel.baseUrl)}" /></div>
+            <div><div class="ext-label"><span>协议</span></div><select class="sw-select" id="sc-ext-proto" style="width:100%;"><option value="openai" ${sel.protocol !== 'anthropic' ? 'selected' : ''}>OpenAI</option><option value="anthropic" ${sel.protocol === 'anthropic' ? 'selected' : ''}>Anthropic</option></select></div>
+          </div>
+          <div>
+            <div class="ext-label"><span>默认模型</span></div>
+            <input class="ext-input" id="sc-ext-model" value="${esc(sel.defaultModel)}" placeholder="deepseek-chat / gpt-4.1" />
+            ${modelBtns ? `<div class="eff-row" style="margin-top:5px;">${modelBtns}</div>` : ''}
+          </div>
+          <div class="ext-status ${stCls}">${esc(stTxt)}</div>
+          <div class="ext-row-btns">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-primary" id="btn-sc-ext-save">保存至保险箱</button>
+              ${!extCreatingCustom ? '<button type="button" class="btn-ghost" id="btn-sc-ext-test">测速/查余额</button>' : ''}
+            </div>
+            ${!extCreatingCustom && (sel.hasKey || !sel.builtin) ? `<button type="button" class="btn-corner-api" id="btn-sc-ext-del">${sel.builtin ? '清密钥' : '删除'}</button>` : ''}
+          </div>
+        </div>`;
+    } else {
+      const configured = providers.filter((p) => p.hasKey);
+      const routeOpts = `<option value="" ${!extState.webTaskProviderId ? 'selected' : ''}>不启用（始终只用主力三模型）</option>` +
+        configured.map((p) => `<option value="${esc(p.id)}" ${extState.webTaskProviderId === p.id ? 'selected' : ''}>${esc(p.name)} · ${esc(p.defaultModel || '-')}</option>`).join('');
+      const rows = configured.length
+        ? configured.map((p) => `<div class="sess-row"><span><span class="ext-dot" style="background:${esc(p.color)}"></span> ${esc(p.name)}</span><span class="sess-meta">${esc(p.balanceText || p.status)}${p.latencyMs !== null ? ' · ' + p.latencyMs + 'ms' : ''}</span></div>`).join('')
+        : '<div class="empty-box small">尚未配置任何外部官方 API 厂商</div>';
+
+      innerHtml = `
+        <div class="m-card ext-form">
+          <div class="m-title">🧭 辅助外部 API 路由 <span class="m-sub">仅用于 external_model_ask</span></div>
+          <select class="sw-select" id="sc-ext-route">${routeOpts}</select>
+        </div>
+        <div class="m-card ext-form">
+          <div class="ext-row-btns"><span class="sw-title">已接入余额与延迟 (${configured.length})</span><button type="button" class="btn-ghost" id="btn-sc-ext-testall">全部刷余额</button></div>
+          ${rows}
+          <div class="m-meta" style="margin-top:2px;">🔒 本地保险箱：${esc(extState.vaultPath || '~/.agent-vault/external_providers.json')}</div>
+        </div>`;
+    }
+
+    root.innerHTML = `
+      <div class="ext-sub-head">
+        <button type="button" class="btn-corner-api" id="btn-sc-ext-back">← 返回主力三模型</button>
+        <div class="ext-seg">
+          <button type="button" class="ext-seg-btn ${extSubpage === 'catalog' ? 'active' : ''}" data-ext-sub="catalog">厂商目录</button>
+          <button type="button" class="ext-seg-btn ${extSubpage === 'telemetry' ? 'active' : ''}" data-ext-sub="telemetry">余额与路由</button>
+        </div>
+      </div>
+      ${innerHtml}
+      <div class="action-msg ${esc(extMsg.kind)}">${esc(extMsg.text)}</div>`;
+
+    root.querySelector('#btn-sc-ext-back')?.addEventListener('click', () => setTab('models'));
+    root.querySelectorAll('[data-ext-sub]').forEach((b) => b.addEventListener('click', () => { extSubpage = b.getAttribute('data-ext-sub'); renderExternalProviders(latestExtState); }));
+    root.querySelectorAll('[data-ext-sel]').forEach((b) => b.addEventListener('click', () => { extCreatingCustom = false; extSelectedId = b.getAttribute('data-ext-sel'); renderExternalProviders(latestExtState); }));
+    root.querySelector('#btn-ext-new')?.addEventListener('click', () => { extCreatingCustom = true; renderExternalProviders(latestExtState); });
+    root.querySelectorAll('[data-ext-model]').forEach((b) => b.addEventListener('click', () => { const inp = root.querySelector('#sc-ext-model'); if (inp) inp.value = b.getAttribute('data-ext-model') || ''; }));
+
+    async function callExtApi(url, body, okMsg) {
+      extMsg = { kind: 'pending', text: '处理中…' };
+      renderExternalProviders(latestExtState);
+      try {
+        const r = await sfetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+        const json = await r.json();
+        if (json?.ok && json.externalProviders) {
+          latestExtState = json.externalProviders;
+          if (json.savedId) extSelectedId = json.savedId;
+          extCreatingCustom = false;
+          extMsg = { kind: 'ok', text: okMsg };
+        } else {
+          extMsg = { kind: 'err', text: `失败：${json?.error || '未知错误'}` };
+        }
+      } catch (e) {
+        extMsg = { kind: 'err', text: `请求失败：${e?.message || e}` };
+      }
+      lastExtHash = '';
+      renderExternalProviders(latestExtState);
+    }
+
+    root.querySelector('#btn-sc-ext-save')?.addEventListener('click', () => {
+      const payload = {
+        id: extCreatingCustom ? '' : sel.id,
+        name: extCreatingCustom ? (root.querySelector('#sc-ext-name')?.value || '').trim() : sel.name,
+        baseUrl: (root.querySelector('#sc-ext-url')?.value || '').trim(),
+        protocol: root.querySelector('#sc-ext-proto')?.value || 'openai',
+        defaultModel: (root.querySelector('#sc-ext-model')?.value || '').trim(),
+        enabled: true,
+      };
+      const k = (root.querySelector('#sc-ext-key')?.value || '').trim();
+      if (k) payload.apiKey = k;
+      callExtApi('/api/external-providers/save', payload, '✓ 已安全存入本机加密保险箱');
+    });
+    root.querySelector('#btn-sc-ext-test')?.addEventListener('click', () => callExtApi('/api/external-providers/test', { id: sel.id }, '✓ 连通性与余额检测完成'));
+    root.querySelector('#btn-sc-ext-del')?.addEventListener('click', () => callExtApi('/api/external-providers/delete', { id: sel.id }, '✓ 已清理本地配置'));
+    root.querySelector('#btn-sc-ext-testall')?.addEventListener('click', () => callExtApi('/api/external-providers/test', { id: 'all' }, '✓ 全部余额与测速已刷新'));
+    root.querySelector('#sc-ext-route')?.addEventListener('change', (e) => callExtApi('/api/external-providers/route', { providerId: e.target.value || '' }, '✓ 辅助路由已更新'));
   }
 
   function setMsg(kind, text) {
@@ -618,13 +781,32 @@
 
   // Defer re-render while the user is interacting with form controls in the models tab.
   function modelsViewHasFocus() {
-    const view = document.getElementById('view-models');
     const a = document.activeElement;
-    return Boolean(view && a && view.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
+    if (!a || !/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return false;
+    const v1 = document.getElementById('view-models');
+    const v2 = document.getElementById('view-providers');
+    return Boolean((v1 && v1.contains(a)) || (v2 && v2.contains(a)));
   }
   document.getElementById('view-models')?.addEventListener('focusout', () => {
     lastUsageHash = '';
   });
+  document.getElementById('view-providers')?.addEventListener('focusout', () => {
+    lastExtHash = '';
+  });
+
+  function ingestExternalProviders(extState) {
+    if (!extState) return;
+    latestExtState = extState;
+    const pill = document.getElementById('ext-corner-count');
+    if (pill) pill.textContent = String(extState.configuredCount ?? 0);
+    const h = JSON.stringify(extState);
+    if (h === lastExtHash) return;
+    if (modelsViewHasFocus()) return;
+    lastExtHash = h;
+    if (activeTab === 'providers') {
+      renderExternalProviders(extState);
+    }
+  }
 
   // Live countdown ticker (no full re-render needed)
   setInterval(() => {
@@ -662,6 +844,11 @@
       if (!convId) {
         const r = await sfetch('/api/usage', { method: 'GET', headers: { 'X-Sidecar-Background-Poll': '1' } });
         if (r.ok) ingestUsage(await r.json(), []);
+        const er = await sfetch('/api/external-providers', { method: 'GET', headers: { 'X-Sidecar-Background-Poll': '1' } });
+        if (er.ok) {
+          const ej = await er.json();
+          if (ej?.externalProviders) ingestExternalProviders(ej.externalProviders);
+        }
         return;
       }
       const res = await sfetch(`/api/cockpit?conversationId=${encodeURIComponent(convId)}`, {
@@ -673,6 +860,7 @@
       latestSnap = snap;
       rootConversationId = snap.conversationId || convId;
 
+      ingestExternalProviders(snap.externalProviders);
       ingestUsage(snap.usage, snap.codexSessions);
 
       const hashPayload = JSON.stringify({
