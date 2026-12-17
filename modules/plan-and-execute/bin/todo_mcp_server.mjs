@@ -1138,6 +1138,19 @@ const USAGE_TOOLS = [
     _meta: APP_ONLY_META,
   },
   {
+    name: 'dsh_native_launch',
+    title: 'Launch Native DeepSeek Harness window (app-only)',
+    description: 'App-only: sync all Antigravity MCP plugins, Skills, and one-way CoT-stripped memories into Native DeepSeek Harness (127.0.0.1:3080), start/reuse dsh web, and jump to the native DSH window in desktop Chrome.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        appMode: { type: 'boolean' },
+        restart: { type: 'boolean' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
     name: 'external_model_ask',
     title: 'Call configured external official API provider',
     description:
@@ -1586,6 +1599,26 @@ async function handleUsageTool(name, args) {
       return toolResult(`Parallel Workbench 独立多窗口工作台已在 Chrome 打开。`, {
         ...snap,
         lastAction: { type: 'workbench_launch', ok: true, output: String(out || '').trim().slice(0, 400) },
+      });
+    }
+
+    if (name === 'dsh_native_launch') {
+      const dshLauncher = path.join(path.resolve(PLUGIN_ROOT, '..'), 'dsh-collab', 'scripts', 'launch_native_dsh.ps1');
+      if (!fs.existsSync(dshLauncher)) {
+        return toolResult('未找到原生 DeepSeek Harness 启动器脚本。', null, true);
+      }
+      const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', dshLauncher];
+      if (a.appMode === true) psArgs.push('-AppMode');
+      if (a.restart === true) psArgs.push('-Restart');
+      const out = execFileSync('powershell.exe', psArgs, {
+        encoding: 'utf8',
+        timeout: 55000,
+        windowsHide: true,
+      });
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult('原生 DeepSeek Harness (127.0.0.1:3080) 已注入全部共享插件与记忆并在 Chrome 打开。', {
+        ...snap,
+        lastAction: { type: 'dsh_native_launch', ok: true, output: String(out || '').trim().slice(0, 400) },
       });
     }
 

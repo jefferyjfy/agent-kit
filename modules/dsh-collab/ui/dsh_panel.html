@@ -1,0 +1,1420 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Native DeepSeek Harness · Superset Bridge</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-canvas: #09090b;
+      --bg-surface: #0f1014;
+      --bg-elevated: #15161c;
+      --bg-hover: #1d1f27;
+      --bg-input: #0b0c10;
+      --border-hairline: rgba(255, 255, 255, 0.07);
+      --border-strong: rgba(255, 255, 255, 0.13);
+      --border-focus: rgba(56, 189, 248, 0.45);
+      --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      --ink-1: #f4f4f6;
+      --ink-2: #9ea1ae;
+      --ink-3: #676b79;
+      --accent-dsh: #38bdf8;
+      --accent-dsh-soft: rgba(56, 189, 248, 0.12);
+      --accent-emerald: #34d399;
+      --accent-emerald-soft: rgba(52, 211, 153, 0.11);
+      --accent-amber: #fbbf24;
+      --accent-amber-soft: rgba(251, 191, 36, 0.11);
+      --accent-danger: #f87171;
+      --accent-danger-soft: rgba(248, 113, 113, 0.12);
+      --radius-lg: 10px;
+      --radius-md: 8px;
+      --radius-sm: 6px;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background: var(--bg-canvas);
+      color: var(--ink-1);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+      overflow-x: hidden;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    .panel-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--specular-top);
+    }
+
+    /* Hero Topbar */
+    .hero {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand-cluster {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--specular-top);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent-dsh);
+      flex-shrink: 0;
+    }
+
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--ink-1);
+    }
+
+    .ver-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-2);
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-elevated);
+      color: var(--ink-2);
+      white-space: nowrap;
+    }
+
+    .status-pill.is-live {
+      background: var(--accent-emerald-soft);
+      border-color: rgba(52, 211, 153, 0.28);
+      color: var(--accent-emerald);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ink-3);
+      flex-shrink: 0;
+    }
+
+    .status-pill.is-live .status-dot {
+      background: var(--accent-emerald);
+      box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+    }
+
+    /* Action Toolbar */
+    .cta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .cta-primary-group,
+    .cta-utility-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font-family: inherit;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), opacity 150ms var(--ease-out);
+    }
+
+    button:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    input:focus-visible {
+      outline: none;
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.16);
+    }
+
+    button:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(56, 189, 248, 0.36);
+      background: rgba(56, 189, 248, 0.15);
+      color: #e0f2fe;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: var(--specular-top);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.23);
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--ink-1);
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: var(--specular-top);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--bg-elevated);
+      color: var(--ink-1);
+      border-color: var(--border-strong);
+    }
+
+    /* 3 Architecture Badges Grid */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    @media (max-width: 680px) {
+      .arch-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .arch-badge {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: var(--specular-top);
+    }
+
+    .arch-badge.clickable {
+      cursor: pointer;
+    }
+
+    .arch-badge.clickable:hover {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+    }
+
+    .arch-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .arch-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-1);
+      letter-spacing: -0.01em;
+    }
+
+    .arch-icon-cyan { color: var(--accent-dsh); display: inline-flex; }
+    .arch-icon-emerald { color: var(--accent-emerald); display: inline-flex; }
+    .arch-icon-amber { color: var(--accent-amber); display: inline-flex; }
+
+    .arch-tag {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--accent-emerald-soft);
+      color: var(--accent-emerald);
+      border: 1px solid rgba(52, 211, 153, 0.24);
+    }
+
+    .arch-meta {
+      font-size: 11.5px;
+      color: var(--ink-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Expandable Superset Drawer */
+    .superset-drawer {
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .drawer-label {
+      font-size: 11px;
+      color: var(--ink-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .mcp-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-2);
+    }
+
+    .mcp-chip.is-bridge {
+      border-color: rgba(56, 189, 248, 0.3);
+      color: var(--accent-dsh);
+      background: var(--accent-dsh-soft);
+    }
+
+    /* Quick Task Dispatcher */
+    .dispatcher {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--ink-1);
+    }
+
+    .session-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-2);
+    }
+
+    .selector-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr auto;
+      gap: 8px;
+      align-items: end;
+    }
+
+    @media (max-width: 680px) {
+      .selector-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .field-label {
+      font-size: 11px;
+      color: var(--ink-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .select-ctrl {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--ink-1);
+      font-family: inherit;
+      font-size: 12px;
+    }
+
+    .effort-seg {
+      display: inline-flex;
+      height: 32px;
+      padding: 2px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      gap: 2px;
+    }
+
+    .effort-btn {
+      padding: 0 9px;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-3);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .effort-btn:hover:not(:disabled) {
+      color: var(--ink-2);
+    }
+
+    .effort-btn.active {
+      background: var(--bg-hover);
+      color: var(--ink-1);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    .memory-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .chk-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 12px;
+      color: var(--ink-1);
+    }
+
+    .chk-wrap input {
+      accent-color: var(--accent-dsh);
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+    }
+
+    .memory-hint {
+      font-size: 11px;
+      color: var(--ink-3);
+      max-width: 360px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .prompt-box {
+      width: 100%;
+      min-height: 78px;
+      max-height: 220px;
+      resize: vertical;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-input);
+      color: var(--ink-1);
+      font-family: inherit;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+
+    .prompt-box::placeholder {
+      color: var(--ink-3);
+    }
+
+    .dispatch-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .shortcut-hint {
+      font-size: 11px;
+      color: var(--ink-3);
+    }
+
+    /* Clean Answer Output Box */
+    .result-card {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-color: rgba(56, 189, 248, 0.22);
+    }
+
+    .result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .result-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .res-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-2);
+    }
+
+    .res-tag.cot-clean {
+      background: var(--accent-emerald-soft);
+      border-color: rgba(52, 211, 153, 0.28);
+      color: var(--accent-emerald);
+    }
+
+    .res-tag.is-err {
+      background: var(--accent-danger-soft);
+      border-color: rgba(248, 113, 113, 0.3);
+      color: var(--accent-danger);
+    }
+
+    .result-body {
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: var(--ink-1);
+      word-break: break-word;
+    }
+
+    .result-body code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+      color: #bae6fd;
+    }
+
+    .result-body pre {
+      margin: 8px 0;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      overflow-x: auto;
+    }
+
+    .result-body pre code {
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: var(--ink-1);
+    }
+
+    .result-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 14px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      background: #181a22;
+      border: 1px solid var(--border-strong);
+      color: var(--ink-1);
+      font-size: 12px;
+      opacity: 0;
+      transform: translateY(6px);
+      pointer-events: none;
+      transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+      z-index: 50;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .spin {
+      animation: spin 0.9s linear infinite;
+    }
+  </style>
+</head>
+<body>
+  <main id="app-root" class="shell"></main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      // -----------------------------------------------------------------------
+      // Minimal Zero-Dependency MCP Apps PostMessage JSON-RPC Client
+      // Matches Antigravity `@modelcontextprotocol/ext-apps` protocol 2026-01-26
+      // -----------------------------------------------------------------------
+      const PROTOCOL_VERSION = '2026-01-26';
+      let nextRpcId = 1;
+      const pendingCalls = new Map();
+      let initialized = false;
+
+      const mcpApp = {
+        onToolResult: null,
+        onHostContext: null,
+
+        sendRaw(payload) {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(payload, '*');
+          }
+        },
+
+        request(method, params, timeoutMs = 300000) {
+          return new Promise((resolve, reject) => {
+            const id = nextRpcId++;
+            const timer = setTimeout(() => {
+              pendingCalls.delete(id);
+              reject(new Error('RPC timeout: ' + method));
+            }, timeoutMs);
+            pendingCalls.set(id, { resolve, reject, timer });
+            this.sendRaw({ jsonrpc: '2.0', id, method, params: params || {} });
+          });
+        },
+
+        notify(method, params) {
+          this.sendRaw({ jsonrpc: '2.0', method, params: params || {} });
+        },
+
+        async callServerTool(name, args) {
+          return this.request('tools/call', { name, arguments: args || {} });
+        },
+
+        setupAutoResize() {
+          let scheduled = false;
+          let lastW = 0;
+          let lastH = 0;
+          const measure = () => {
+            if (scheduled) return;
+            scheduled = true;
+            requestAnimationFrame(() => {
+              scheduled = false;
+              const docEl = document.documentElement;
+              const prev = docEl.style.height;
+              docEl.style.height = 'max-content';
+              const h = Math.ceil(docEl.getBoundingClientRect().height);
+              docEl.style.height = prev;
+              const w = Math.ceil(window.innerWidth);
+              if (w !== lastW || h !== lastH) {
+                lastW = w;
+                lastH = h;
+                this.notify('ui/notifications/size-changed', { width: w, height: h });
+              }
+            });
+          };
+          measure();
+          if (typeof ResizeObserver === 'function') {
+            const ro = new ResizeObserver(measure);
+            ro.observe(document.documentElement);
+            ro.observe(document.body);
+          }
+        },
+
+        async connect() {
+          const res = await this.request(
+            'ui/initialize',
+            {
+              appInfo: { name: 'NativeDshSupersetPanel', version: '1.0.0' },
+              appCapabilities: {},
+              protocolVersion: PROTOCOL_VERSION,
+            },
+            10000
+          );
+          initialized = true;
+          if (res && res.hostContext && typeof this.onHostContext === 'function') {
+            this.onHostContext(res.hostContext);
+          }
+          this.notify('ui/notifications/initialized', {});
+          this.setupAutoResize();
+          return res;
+        },
+      };
+
+      window.addEventListener('message', (ev) => {
+        const msg = ev.data;
+        if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
+
+        // Response to our outgoing request
+        if (msg.id !== undefined && pendingCalls.has(msg.id)) {
+          const entry = pendingCalls.get(msg.id);
+          pendingCalls.delete(msg.id);
+          clearTimeout(entry.timer);
+          if (msg.error) {
+            entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+          } else {
+            entry.resolve(msg.result);
+          }
+          return;
+        }
+
+        // Incoming host request
+        if (msg.id !== undefined && typeof msg.method === 'string') {
+          if (msg.method === 'ping' || msg.method === 'ui/resource-teardown') {
+            mcpApp.sendRaw({ jsonrpc: '2.0', id: msg.id, result: {} });
+          }
+          return;
+        }
+
+        // Incoming host notifications
+        if (msg.method === 'ui/notifications/tool-result' && typeof mcpApp.onToolResult === 'function') {
+          mcpApp.onToolResult(msg.params);
+        } else if (msg.method === 'ui/notifications/host-context-changed' && typeof mcpApp.onHostContext === 'function') {
+          mcpApp.onHostContext(msg.params);
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // Crisp Custom Vector Icons (Zero Emojis, Zero External Assets)
+      // -----------------------------------------------------------------------
+      const SVG_DSH =
+        '<svg viewBox="0 0 20 20" width="17" height="17" fill="none">' +
+        '<path d="M10 2.2L16.8 6.1V13.9L10 17.8L3.2 13.9V6.1L10 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>' +
+        '<path d="M6.8 10L9.2 12.4L13.5 7.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+      const SVG_EXT =
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none">' +
+        '<path d="M6.2 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V9.8M9.5 2.5h4v4M13.2 2.8L7.5 8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+      const SVG_WINDOW =
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none">' +
+        '<rect x="2.2" y="3" width="11.6" height="10" rx="1.6" stroke="currentColor" stroke-width="1.4"/>' +
+        '<path d="M2.5 6h11" stroke="currentColor" stroke-width="1.3"/>' +
+        '</svg>';
+      const SVG_SYNC =
+        '<svg viewBox="0 0 16 16" width="12" height="12" fill="none">' +
+        '<path d="M13.2 8a5.2 5.2 0 0 1-9.1 3.4M2.8 8a5.2 5.2 0 0 1 9.1-3.4M12.2 2.5v2.4H9.8M3.8 13.5v-2.4h2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+      const SVG_MEMORY =
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none">' +
+        '<path d="M2.5 5.2h7.8M7.8 2.8L10.5 5.2L7.8 7.6M13.5 10.8H5.7M13.5 8.2v5.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+      const SVG_LAYERS =
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none">' +
+        '<path d="M8 2.2L13.8 5.3L8 8.4L2.2 5.3L8 2.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>' +
+        '<path d="M2.4 8.2L8 11.2L13.6 8.2M2.4 11L8 14L13.6 11" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+      const SVG_SHIELD =
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none">' +
+        '<path d="M8 1.8L13.2 4v3.9c0 3.2-2.2 5.4-5.2 6.3-3-0.9-5.2-3.1-5.2-6.3V4L8 1.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>' +
+        '<path d="M5.7 8.1l1.5 1.5 3.1-3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+      const SVG_SEND =
+        '<svg viewBox="0 0 16 16" width="13" height="13" fill="none">' +
+        '<path d="M13.8 2.2L7.2 8.8M13.8 2.2L9.5 13.8L7.2 8.8L2.2 6.5L13.8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</svg>';
+      const SVG_SPIN =
+        '<svg class="spin" viewBox="0 0 16 16" width="13" height="13" fill="none">' +
+        '<circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.6"/>' +
+        '<path d="M13.5 8a5.5 5.5 0 0 0-5.5-5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
+        '</svg>';
+
+      // -----------------------------------------------------------------------
+      // UI State
+      // -----------------------------------------------------------------------
+      let snapshot = null;
+      let busyAction = '';
+      let showSupersetDrawer = false;
+      let selectedProvider = '';
+      let selectedModel = '';
+      let selectedEffort = 'high';
+      let shareMemory = true;
+      let promptDraft = '';
+      let activeSessionId = '';
+      let lastTaskResult = null;
+      let elapsedSec = 0;
+      let elapsedTimer = null;
+      let toastTimer = null;
+
+      function esc(val) {
+        return String(val ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+      }
+
+      function renderMarkdownClean(raw) {
+        const s = String(raw || '');
+        if (!s.trim()) {
+          return '<span style="color:var(--ink-3);">（无文本输出，可前往原生 DSH 查看工具执行记录）</span>';
+        }
+        const parts = s.split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
+        let out = '';
+        for (let i = 0; i < parts.length; i += 3) {
+          const prose = parts[i] || '';
+          if (prose) {
+            let safe = esc(prose);
+            safe = safe.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+            safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+            safe = safe.replace(/\n/g, '<br/>');
+            out += safe;
+          }
+          if (i + 2 < parts.length) {
+            const code = (parts[i + 2] || '').replace(/^\n+|\n+$/g, '');
+            out += '<pre><code>' + esc(code) + '</code></pre>';
+          }
+        }
+        return out;
+      }
+
+      function syncDefaultModelSelection(cat) {
+        if (!cat || !Array.isArray(cat.groups) || cat.groups.length === 0) return;
+        const def = cat.default || {};
+        if (!selectedProvider || !cat.groups.some((g) => g.id === selectedProvider)) {
+          const hasDef = def.provider && cat.groups.some((g) => g.id === def.provider);
+          const nonEmpty = cat.groups.find((g) => Array.isArray(g.models) && g.models.length > 0);
+          selectedProvider = hasDef ? def.provider : (nonEmpty ? nonEmpty.id : cat.groups[0].id);
+        }
+        const grp = cat.groups.find((g) => g.id === selectedProvider);
+        const models = Array.isArray(grp?.models) ? grp.models : [];
+        if (models.length > 0 && (!selectedModel || !models.some((m) => m.id === selectedModel))) {
+          const hasDefModel = def.model && models.some((m) => m.id === def.model);
+          selectedModel = hasDefModel ? def.model : models[0].id;
+        } else if (models.length === 0 && !selectedModel) {
+          selectedModel = def.model || '';
+        }
+        if (!selectedEffort && def.reasoningEffort) {
+          selectedEffort = def.reasoningEffort;
+        }
+      }
+
+      function applyIncomingPayload(sc) {
+        if (!sc || typeof sc !== 'object') return;
+        if (sc.dsh && sc.catalog) {
+          snapshot = sc;
+          syncDefaultModelSelection(sc.catalog);
+        }
+        if (sc.lastTaskResult) {
+          lastTaskResult = sc.lastTaskResult;
+          if (sc.lastTaskResult.sessionId) {
+            activeSessionId = sc.lastTaskResult.sessionId;
+          }
+        } else if (sc.sessionId && ('text' in sc || 'cotStripped' in sc)) {
+          lastTaskResult = sc;
+          activeSessionId = sc.sessionId;
+        }
+      }
+
+      async function invokeAction(action, extra = {}, toastMsg = '') {
+        if (busyAction) return null;
+        const inp = document.getElementById('inp-dsh-prompt');
+        if (inp) promptDraft = inp.value;
+
+        busyAction = action;
+        elapsedSec = 0;
+        clearInterval(elapsedTimer);
+        if (action === 'ask' || action === 'reply') {
+          elapsedTimer = setInterval(() => {
+            elapsedSec += 1;
+            const timerEl = document.getElementById('dsh-exec-timer');
+            if (timerEl) timerEl.textContent = elapsedSec + 's';
+          }, 1000);
+        }
+        render();
+
+        try {
+          const res = await mcpApp.callServerTool('dsh_ui_action', { action, ...extra });
+          if (res?.structuredContent) {
+            applyIncomingPayload(res.structuredContent);
+          }
+          if (res?.isError) {
+            showToast(res?.content?.[0]?.text || '操作执行异常');
+          } else if (toastMsg) {
+            showToast(toastMsg);
+          }
+          return res;
+        } catch (err) {
+          showToast('操作失败: ' + (err?.message || String(err)));
+          return null;
+        } finally {
+          clearInterval(elapsedTimer);
+          busyAction = '';
+          render();
+        }
+      }
+
+      function render() {
+        const root = document.getElementById('app-root');
+        if (!root) return;
+
+        if (!snapshot) {
+          root.innerHTML =
+            '<section class="panel-card hero" style="align-items:center;padding:28px 16px;">' +
+              '<div style="display:flex;align-items:center;gap:8px;color:var(--ink-2);">' +
+                SVG_SPIN +
+                '<span>正在连接 Native DeepSeek Harness 协同桥接服务…</span>' +
+              '</div>' +
+            '</section>';
+          return;
+        }
+
+        const dsh = snapshot.dsh || {};
+        const sup = snapshot.superset || {};
+        const mem = snapshot.memoryBridge || {};
+        const fw = snapshot.firewall || {};
+        const cat = snapshot.catalog || { groups: [], default: {} };
+
+        syncDefaultModelSelection(cat);
+
+        const isRunning = Boolean(dsh.running);
+        const statusText = isRunning
+          ? '运行中 · 127.0.0.1:' + (dsh.port || 3080) + (dsh.pid ? ' · PID ' + dsh.pid : '')
+          : '未启动 · 127.0.0.1:3080';
+
+        const mcpCount = sup.sharedMcpCount || 8;
+        const skillCount = sup.skillRootCount || 13;
+        const sharedServers = Array.isArray(sup.sharedMcpServers) && sup.sharedMcpServers.length > 0
+          ? sup.sharedMcpServers
+          : [
+              { serverName: 'antigravity_bridge' },
+              { serverName: 'playwright_chrome' },
+              { serverName: 'skydive' },
+              { serverName: 'overleaf_bridge' },
+              { serverName: 'codex_collab_bridge' },
+              { serverName: 'workbuddy_bridge' },
+              { serverName: 'plan_todo' },
+              { serverName: 'chrome_devtools' },
+            ];
+
+        const latestConvTitle = mem.latestConversation?.title
+          ? mem.latestConversation.title
+          : '自动读取当前活跃主对话';
+
+        const groups = Array.isArray(cat.groups) ? cat.groups : [];
+        const currentGroup = groups.find((g) => g.id === selectedProvider) || groups[0] || { id: 'opencode-go', models: [] };
+        const modelsList = Array.isArray(currentGroup.models) ? currentGroup.models : [];
+
+        const providerOptionsHtml = groups
+          .map(
+            (g) =>
+              '<option value="' +
+              esc(g.id) +
+              '"' +
+              (g.id === selectedProvider ? ' selected' : '') +
+              '>' +
+              esc(g.name || g.id) +
+              ' (' +
+              (g.models?.length || 0) +
+              ')</option>'
+          )
+          .join('');
+
+        const modelOptionsHtml = modelsList.length > 0
+          ? modelsList
+              .map(
+                (m) =>
+                  '<option value="' +
+                  esc(m.id) +
+                  '"' +
+                  (m.id === selectedModel ? ' selected' : '') +
+                  '>' +
+                  esc(m.name && m.name !== m.id ? m.name + ' (' + m.id + ')' : m.id) +
+                  '</option>'
+              )
+              .join('')
+          : '<option value="' + esc(selectedModel || '') + '">启动 DSH 后动态加载该厂商模型</option>';
+
+        const efforts = ['low', 'medium', 'high', 'max'];
+        const effortButtonsHtml = efforts
+          .map(
+            (ef) =>
+              '<button type="button" class="effort-btn' +
+              (selectedEffort === ef ? ' active' : '') +
+              '" data-effort="' +
+              esc(ef) +
+              '"' +
+              (busyAction ? ' disabled' : '') +
+              '>' +
+              esc(ef) +
+              '</button>'
+          )
+          .join('');
+
+        const supersetDrawerHtml = showSupersetDrawer
+          ? '<section class="panel-card superset-drawer">' +
+              '<div class="drawer-label">' +
+                '<span>已挂载至原生 DSH 的共享 MCP 服务与全量 Antigravity Skills</span>' +
+                '<span style="font-family:var(--font-mono);">' + esc(sup.patchFile || '~/.dsh/antigravity-shared.patch.yml') + '</span>' +
+              '</div>' +
+              '<div class="chip-list">' +
+                sharedServers
+                  .map(
+                    (s) =>
+                      '<span class="mcp-chip' +
+                      (s.serverName === 'antigravity_bridge' ? ' is-bridge' : '') +
+                      '">' +
+                      esc(s.serverName) +
+                      '</span>'
+                  )
+                  .join('') +
+                '<span class="mcp-chip">antigravity-skills (' + esc(skillCount) + ' 目录)</span>' +
+              '</div>' +
+            '</section>'
+          : '';
+
+        const isExecutingTask = busyAction === 'ask' || busyAction === 'reply';
+
+        let resultCardHtml = '';
+        if (lastTaskResult) {
+          const r = lastTaskResult;
+          resultCardHtml =
+            '<section class="panel-card result-card">' +
+              '<div class="result-head">' +
+                '<div class="result-badges">' +
+                  '<span class="res-tag cot-clean">CoT 思维链已 100% 物理剥离</span>' +
+                  (r.provider || r.model
+                    ? '<span class="res-tag">' + esc((r.provider ? r.provider + ' / ' : '') + (r.model || '')) + '</span>'
+                    : '') +
+                  (r.memoryShared ? '<span class="res-tag">单向记忆已注入</span>' : '') +
+                  (r.latencyMs ? '<span class="res-tag">' + Math.round(r.latencyMs) + ' ms</span>' : '') +
+                  (r.error ? '<span class="res-tag is-err">异常</span>' : '') +
+                '</div>' +
+                '<span class="res-tag" title="原生 DSH 会话 ID">' + esc(r.sessionId || '') + '</span>' +
+              '</div>' +
+              (r.error && !r.text
+                ? '<div class="result-body" style="color:var(--accent-danger);">' + esc(r.error) + '</div>'
+                : '<div class="result-body">' + renderMarkdownClean(r.text) + '</div>') +
+              '<div class="result-actions">' +
+                '<button type="button" class="btn-primary" id="btn-jump-dsh-cot"' + (busyAction ? ' disabled' : '') + '>' +
+                  '<span>跳到原生 DSH 查看完整思维链 ↗</span>' +
+                '</button>' +
+                '<div style="display:flex;align-items:center;gap:8px;">' +
+                  '<button type="button" class="btn-ghost" id="btn-copy-clean">复制净结果</button>' +
+                '</div>' +
+              '</div>' +
+            '</section>';
+        }
+
+        root.innerHTML =
+          '<section class="panel-card hero">' +
+            '<div class="hero-top">' +
+              '<div class="brand-cluster">' +
+                '<span class="brand-mark">' + SVG_DSH + '</span>' +
+                '<div class="title-group">' +
+                  '<div class="title-row">' +
+                    '<h1 class="title">Native DeepSeek Harness</h1>' +
+                    '<span class="ver-tag">v' + esc(dsh.version || '0.1.2-rc.1') + '</span>' +
+                  '</div>' +
+                  '<div class="subtitle">本机真实 @deepseek-ai/dsh 原生超集引擎 · 全量共享 Antigravity 工具链与单向干净记忆</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="status-pill' + (isRunning ? ' is-live' : '') + '">' +
+                '<span class="status-dot"></span>' +
+                '<span>' + esc(statusText) + '</span>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="cta-row">' +
+              '<div class="cta-primary-group">' +
+                '<button type="button" class="btn-primary" id="btn-open-dsh-tab"' + (busyAction ? ' disabled' : '') + '>' +
+                  (busyAction === 'launch_tab' ? SVG_SPIN : SVG_EXT) +
+                  '<span>' + (busyAction === 'launch_tab' ? '正在拉起并打开…' : '打开原生 DeepSeek Harness 窗口 ↗') + '</span>' +
+                '</button>' +
+                '<button type="button" class="btn-secondary" id="btn-open-dsh-app"' + (busyAction ? ' disabled' : '') + '>' +
+                  (busyAction === 'launch_app' ? SVG_SPIN : SVG_WINDOW) +
+                  '<span>独立 App 窗口打开</span>' +
+                '</button>' +
+              '</div>' +
+              '<div class="cta-utility-group">' +
+                '<button type="button" class="btn-ghost" id="btn-sync-patch"' + (busyAction ? ' disabled' : '') + '>' +
+                  (busyAction === 'sync' ? SVG_SPIN : SVG_SYNC) +
+                  '<span>同步共享插件与记忆</span>' +
+                '</button>' +
+                '<button type="button" class="btn-ghost" id="btn-restart-dsh"' + (busyAction ? ' disabled' : '') + '>' +
+                  (busyAction === 'restart' ? '重启中…' : '重载实例') +
+                '</button>' +
+                '<button type="button" class="btn-ghost" id="btn-refresh-snap"' + (busyAction ? ' disabled' : '') + '>刷新</button>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="arch-grid">' +
+            '<div class="arch-badge">' +
+              '<div class="arch-head">' +
+                '<span class="arch-title"><span class="arch-icon-cyan">' + SVG_MEMORY + '</span>单向记忆共享 (Antigravity → DSH)</span>' +
+                '<span class="arch-tag">' + esc(mem.availableCount ?? 0) + ' 会话</span>' +
+              '</div>' +
+              '<div class="arch-meta" title="' + esc(latestConvTitle) + '">100% 剥离内部思考链 · ' + esc(latestConvTitle) + '</div>' +
+            '</div>' +
+
+            '<div class="arch-badge clickable" id="card-toggle-superset" title="点击展开查看已共享的 MCP 服务明细">' +
+              '<div class="arch-head">' +
+                '<span class="arch-title"><span class="arch-icon-amber">' + SVG_LAYERS + '</span>全量超集 (' + esc(mcpCount) + ' MCP + ' + esc(skillCount) + ' Skill 目录)</span>' +
+                '<span class="arch-tag">' + (showSupersetDrawer ? '收起' : '明细') + '</span>' +
+              '</div>' +
+              '<div class="arch-meta">playwright-chrome · skydive · overleaf · codex · workbuddy · antigravity_bridge</div>' +
+            '</div>' +
+
+            '<div class="arch-badge">' +
+              '<div class="arch-head">' +
+                '<span class="arch-title"><span class="arch-icon-emerald">' + SVG_SHIELD + '</span>双向 CoT 物理防火墙 = ' + (fw.active !== false ? 'ON' : 'OFF') + '</span>' +
+                '<span class="arch-tag">硬隔离</span>' +
+              '</div>' +
+              '<div class="arch-meta">DSH 原生端保留完整推理链 · 回传 Antigravity 仅取纯文本</div>' +
+            '</div>' +
+          '</section>' +
+
+          supersetDrawerHtml +
+
+          '<section class="panel-card dispatcher">' +
+            '<div class="section-head">' +
+              '<div class="section-title">' +
+                '<span>快速任务派发器 (Native DSH 后台 Agent 执行)</span>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                (activeSessionId
+                  ? '<span class="session-pill">当前会话: ' + esc(activeSessionId.slice(0, 22)) + '…</span>' +
+                    '<button type="button" class="btn-ghost" style="padding:2px 8px;font-size:11px;" id="btn-reset-session"' + (busyAction ? ' disabled' : '') + '>切回新会话</button>'
+                  : '<span class="session-pill">模式: 新建原生 DSH 会话</span>') +
+              '</div>' +
+            '</div>' +
+
+            '<div class="selector-grid">' +
+              '<div class="field">' +
+                '<label class="field-label" for="sel-dsh-provider"><span>DSH 厂商路由</span><span>' + esc(groups.length) + ' 组</span></label>' +
+                '<select id="sel-dsh-provider" class="select-ctrl"' + (busyAction ? ' disabled' : '') + '>' + providerOptionsHtml + '</select>' +
+              '</div>' +
+              '<div class="field">' +
+                '<label class="field-label" for="sel-dsh-model"><span>目标模型</span><span>' + esc(modelsList.length) + ' 款</span></label>' +
+                '<select id="sel-dsh-model" class="select-ctrl"' + (busyAction ? ' disabled' : '') + '>' + modelOptionsHtml + '</select>' +
+              '</div>' +
+              '<div class="field">' +
+                '<div class="field-label"><span>思考深度</span></div>' +
+                '<div class="effort-seg">' + effortButtonsHtml + '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="memory-bar">' +
+              '<label class="chk-wrap">' +
+                '<input type="checkbox" id="chk-share-memory"' + (shareMemory ? ' checked' : '') + (busyAction || activeSessionId ? ' disabled' : '') + ' />' +
+                '<span>自动附带当前 Antigravity 会话记忆（单向注入 · CoT 已剥离）</span>' +
+              '</label>' +
+              '<span class="memory-hint">' + esc(activeSessionId ? '续接模式下沿用该 DSH 会话已有上下文' : '源会话: ' + latestConvTitle) + '</span>' +
+            '</div>' +
+
+            '<textarea id="inp-dsh-prompt" class="prompt-box" placeholder="输入委派给原生 DeepSeek Harness 执行的子任务（DSH 可调用全量共享 MCP 与 Skills，返回结果自动 100% 剥离 CoT 思维链）…"' + (busyAction ? ' disabled' : '') + '>' + esc(promptDraft) + '</textarea>' +
+
+            '<div class="dispatch-footer">' +
+              '<span class="shortcut-hint">支持 Ctrl + Enter 快捷发送 · 完整 &lt;think&gt; 思维链仅保存在原生 DSH 窗口供你查阅</span>' +
+              '<button type="button" class="btn-primary" id="btn-dispatch-dsh"' + (busyAction ? ' disabled' : '') + '>' +
+                (isExecutingTask ? SVG_SPIN : SVG_SEND) +
+                '<span>' +
+                  (isExecutingTask
+                    ? '原生 DSH 执行中 (<span id="dsh-exec-timer">' + elapsedSec + 's</span>)…'
+                    : activeSessionId
+                      ? '续接发送至原生 DSH'
+                      : '发往原生 DSH 执行') +
+                '</span>' +
+              '</button>' +
+            '</div>' +
+          '</section>' +
+
+          resultCardHtml;
+
+        bindEvents(cat);
+      }
+
+      function bindEvents(cat) {
+        document.getElementById('btn-open-dsh-tab')?.addEventListener('click', () => {
+          invokeAction('launch_tab', {}, '已在 Jeffrey Chrome 打开原生 DeepSeek Harness');
+        });
+
+        document.getElementById('btn-open-dsh-app')?.addEventListener('click', () => {
+          invokeAction('launch_app', {}, '已在独立 Chrome App 窗口打开原生 DSH');
+        });
+
+        document.getElementById('btn-sync-patch')?.addEventListener('click', () => {
+          invokeAction('sync', {}, '已同步全部共享 MCP、Skills 与单向记忆桥');
+        });
+
+        document.getElementById('btn-restart-dsh')?.addEventListener('click', () => {
+          invokeAction('restart', {}, '原生 DSH 已重载最新超集补丁');
+        });
+
+        document.getElementById('btn-refresh-snap')?.addEventListener('click', () => {
+          invokeAction('snapshot', {}, '状态已刷新');
+        });
+
+        document.getElementById('card-toggle-superset')?.addEventListener('click', () => {
+          const inp = document.getElementById('inp-dsh-prompt');
+          if (inp) promptDraft = inp.value;
+          showSupersetDrawer = !showSupersetDrawer;
+          render();
+        });
+
+        document.getElementById('sel-dsh-provider')?.addEventListener('change', (e) => {
+          const inp = document.getElementById('inp-dsh-prompt');
+          if (inp) promptDraft = inp.value;
+          selectedProvider = e.target.value;
+          const grp = (cat.groups || []).find((g) => g.id === selectedProvider);
+          selectedModel = grp?.models?.[0]?.id || '';
+          render();
+        });
+
+        document.getElementById('sel-dsh-model')?.addEventListener('change', (e) => {
+          selectedModel = e.target.value;
+        });
+
+        document.querySelectorAll('[data-effort]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const inp = document.getElementById('inp-dsh-prompt');
+            if (inp) promptDraft = inp.value;
+            selectedEffort = btn.getAttribute('data-effort') || 'high';
+            render();
+          });
+        });
+
+        document.getElementById('chk-share-memory')?.addEventListener('change', (e) => {
+          shareMemory = Boolean(e.target.checked);
+        });
+
+        document.getElementById('btn-reset-session')?.addEventListener('click', () => {
+          const inp = document.getElementById('inp-dsh-prompt');
+          if (inp) promptDraft = inp.value;
+          activeSessionId = '';
+          render();
+        });
+
+        const promptInput = document.getElementById('inp-dsh-prompt');
+        promptInput?.addEventListener('input', (e) => {
+          promptDraft = e.target.value;
+        });
+        promptInput?.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            document.getElementById('btn-dispatch-dsh')?.click();
+          }
+        });
+
+        document.getElementById('btn-dispatch-dsh')?.addEventListener('click', async () => {
+          const text = (document.getElementById('inp-dsh-prompt')?.value || '').trim();
+          if (!text) {
+            showToast('请先输入要发往原生 DSH 执行的任务指令');
+            document.getElementById('inp-dsh-prompt')?.focus();
+            return;
+          }
+          promptDraft = text;
+          const isReply = Boolean(activeSessionId);
+          const res = await invokeAction(
+            isReply ? 'reply' : 'ask',
+            {
+              prompt: text,
+              ...(isReply ? { session_id: activeSessionId } : {}),
+              provider: selectedProvider,
+              model: selectedModel,
+              reasoning_effort: selectedEffort,
+              share_current_memory: shareMemory,
+            },
+            '原生 DSH 已完成任务（思维链已物理剥离）'
+          );
+          if (res && !res.isError) {
+            promptDraft = '';
+            render();
+          }
+        });
+
+        document.getElementById('btn-jump-dsh-cot')?.addEventListener('click', () => {
+          invokeAction('open_window', {}, '已跳转至原生 DSH 窗口查看完整思维链');
+        });
+
+        document.getElementById('btn-copy-clean')?.addEventListener('click', async () => {
+          const txt = lastTaskResult?.text || '';
+          if (!txt) return;
+          try {
+            await navigator.clipboard.writeText(txt);
+            showToast('已复制剥离 CoT 后的纯净回复');
+          } catch {
+            showToast('复制失败，请手动选中文本复制');
+          }
+        });
+      }
+
+      mcpApp.onToolResult = (result) => {
+        if (result?.structuredContent) {
+          applyIncomingPayload(result.structuredContent);
+          render();
+        }
+      };
+
+      mcpApp.onHostContext = (ctx) => {
+        if (ctx?.theme) {
+          document.documentElement.setAttribute('data-theme', ctx.theme);
+          document.documentElement.style.colorScheme = ctx.theme;
+        }
+      };
+
+      render();
+
+      (async () => {
+        try {
+          await mcpApp.connect();
+          setTimeout(() => {
+            if (!snapshot && !busyAction) {
+              invokeAction('snapshot');
+            }
+          }, 120);
+        } catch (err) {
+          console.error('[NativeDshSupersetPanel] handshake error:', err);
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>

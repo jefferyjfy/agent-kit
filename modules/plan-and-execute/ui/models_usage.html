@@ -1904,7 +1904,8 @@ container holding the app. Specify either width or maxWidth, and either height o
                   '<button type="button" class="nav-btn' + (activeView === 'chat' ? ' active' : '') + '" data-nav-view="chat">' + SVG_CHAT + '<span>平行对话</span>' + (pcSessions.length > 0 ? '<span class="nav-count">' + pcSessions.length + '</span>' : '') + '</button>' +
                   '<button type="button" class="nav-btn' + (activeView === 'providers' ? ' active' : '') + '" data-nav-view="providers">' + SVG_PLUG + '<span>官网 API</span>' + (extState.configuredCount > 0 ? '<span class="nav-count">' + extState.configuredCount + '</span>' : '') + '</button>' +
                 '</nav>' +
-                '<button type="button" class="btn-accent" id="btn-launch-workbench" style="padding:5px 11px;font-size:12px;"' + (busy ? ' disabled' : '') + ' title="在桌面 Chrome 打开 DSH 风格独立多窗口工作台（支持语音输入、Git Worktree 沙箱、流式 Diff）">独立工作台 ↗</button>' +
+                '<button type="button" class="btn-accent" id="btn-launch-native-dsh" style="padding:5px 11px;font-size:12px;"' + (busy ? ' disabled' : '') + ' title="一键启动并跳转到原生态 DeepSeek Harness (127.0.0.1:3080)，自动共享全部 Antigravity 插件与单向记忆（双向隐藏 CoT）">启动 DeepSeek Harness ↗</button>' +
+                '<button type="button" class="btn" id="btn-launch-workbench" style="padding:5px 10px;font-size:11.5px;"' + (busy ? ' disabled' : '') + ' title="打开内置轻量多窗口语音/Worktree 工作台">语音工作台 ↗</button>' +
                 '<button type="button" class="btn" id="btn-refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? '同步中…' : '刷新') + '</button>' +
               '</div>' +
             '</header>'
@@ -1921,6 +1922,11 @@ container holding the app. Specify either width or maxWidth, and either height o
               openRoleMenu = null;
               render();
             });
+          });
+          document.getElementById('btn-launch-native-dsh')?.addEventListener('click', async () => {
+            showToast('正在同步共享插件/单向记忆并启动原生态 DeepSeek Harness…');
+            const res = await callTool('dsh_native_launch', { appMode: false });
+            if (res && !res.isError) showToast('原生 DeepSeek Harness 已在你的 Chrome 窗口打开');
           });
           document.getElementById('btn-launch-workbench')?.addEventListener('click', async () => {
             showToast('正在启动 Parallel Workbench 独立窗口…');

@@ -1,0 +1,13 @@
+{
+  "name": "dsh-collab",
+  "version": "1.0.0",
+  "description": "Native DeepSeek Harness (DSH) Superset Plugin for Antigravity: 1-click native DSH launch & window jump, automatic sharing of all Antigravity MCP plugins & Skills into DSH, one-way CoT-stripped memory sharing (Antigravity -> DSH), mutual sub-agent delegation, and hard PreToolUse CoT contamination firewall.",
+  "mcpServers": "./mcp_config.json",
+  "hooks": "./hooks.json",
+  "skills": [
+    "./skills/dsh-collaboration"
+  ],
+  "rules": [
+    "./rules/AGENTS.md"
+  ]
+}

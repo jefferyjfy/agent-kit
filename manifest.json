@@ -129,6 +129,26 @@
       "rules": ["rules/AGENTS.md"]
     },
     {
+      "id": "dsh-collab",
+      "name": "Native DeepSeek Harness (DSH) Superset & CoT-Firewall Bridge",
+      "category": "hybrid",
+      "description": "Integrates authentic local DeepSeek Harness (dsh web 127.0.0.1:3080) as an Antigravity superset plugin: 1-click launch & window jump, automatic sharing of all Antigravity MCP plugins & Skills into DSH, one-way CoT-stripped memory sharing (Antigravity -> DSH), mutual sub-agent delegation, and PreToolUse CoT contamination firewall.",
+      "targets": ["antigravity", "codex", "pi", "claude", "cursor"],
+      "antigravityPlugin": true,
+      "syncFrom": { "type": "antigravity-plugin", "pluginId": "dsh-collab" },
+      "templates": [
+        { "from": "mcp_config.template.json", "to": "mcp_config.json" }
+      ],
+      "mcpServers": {
+        "dsh-bridge": {
+          "command": "node",
+          "args": ["{{MODULE_DIR}}/server/dsh-mcp-server.mjs"]
+        }
+      },
+      "skills": ["skills/dsh-collaboration"],
+      "rules": ["rules/AGENTS.md"]
+    },
+    {
       "id": "plan-and-execute",
       "name": "Plan & Execute v3.0 (Todo HUD, Models Usage & Tri-Model Cockpit)",
       "category": "plugin",
