@@ -21,6 +21,7 @@ import {
   searchAntigravityMemories,
   stripAllCotFromText,
 } from './agy_memory_reader.mjs';
+import { publishAuthorizedDshHandoff } from './dsh_workspace_sync.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -101,6 +102,30 @@ const TOOLS = [
         fresh: { type: 'boolean', description: '是否强制开新会话（盲审或全新无关场景传 true）' },
       },
       required: ['prompt'],
+    },
+  },
+  {
+    name: 'agy_export_authorized_result',
+    description:
+      '【需用户显式授权】将当前 DeepSeek Harness 会话的最终干净结论/交付物（自动 100% 剥离 CoT 思维链）写入授权回传区，供 Antigravity 读取。仅当用户在当前对话中明确表示“把这个结果传给/同步给 Antigravity”时才允许调用，并传 user_authorized=true。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '结果简短标题' },
+        summary: { type: 'string', description: '干净的最终结论摘要（严禁包含任何思维链或推理草稿）' },
+        deliverables: { type: 'string', description: '详细交付内容、代码结论或行动建议（可选）' },
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '关联修改或产出的文件路径列表（可选）',
+        },
+        workspace_path: { type: 'string', description: '当前工作区路径（可选）' },
+        user_authorized: {
+          type: 'boolean',
+          description: '用户是否已在对话中明确授权将此结果回传给 Antigravity（必须为 true 才会放行）',
+        },
+      },
+      required: ['title', 'summary', 'user_authorized'],
     },
   },
 ];
@@ -272,6 +297,22 @@ async function handleCall(name, args = {}) {
       return okTool(
         `[Antigravity 子代理汇报 · 会话 ${res.conversationId} · CoT 已剥离]\n\n${res.report}`,
         res
+      );
+    }
+
+    if (name === 'agy_export_authorized_result') {
+      const handoff = publishAuthorizedDshHandoff({
+        title: args.title,
+        summary: args.summary,
+        deliverables: args.deliverables || '',
+        files: Array.isArray(args.files) ? args.files : [],
+        workspacePath: args.workspace_path || process.cwd(),
+        userAuthorized: args.user_authorized === true,
+        sourceLabel: 'dsh_mcp_user_authorized',
+      });
+      return okTool(
+        `已按用户授权将干净结论《${handoff.title}》(ID: ${handoff.id}) 回传至 Antigravity 授权交换区（100% 已剥离 CoT 思维链）。`,
+        handoff
       );
     }
 

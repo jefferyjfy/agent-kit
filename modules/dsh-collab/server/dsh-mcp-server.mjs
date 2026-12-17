@@ -33,6 +33,11 @@ import {
   resolveNativeDshLauncher,
   syncAntigravitySupersetToDsh,
 } from './dsh_sync_injector.mjs';
+import {
+  listAuthorizedDshHandoffs,
+  readAuthorizedDshHandoff,
+  syncAntigravityWorkspacesAndSessionsToDsh,
+} from './dsh_workspace_sync.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -59,6 +64,7 @@ const TOKEN_URL_GLOBAL_RE = /dsh web:\s+http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A
 let clientKind = 'antigravity';
 let bootInFlight = null;
 let lastSyncReport = null;
+let lastWorkspaceSyncReport = null;
 let recentDispatches = [];
 
 // ---------------------------------------------------------------------------
@@ -664,6 +670,10 @@ async function ensureDshWebRunning({ restart = false, openWindow = false, appMod
   if (!restart) {
     const health = await probeDshHealth();
     if (health.running && health.authenticated) {
+      lastWorkspaceSyncReport = await syncAntigravityWorkspacesAndSessionsToDsh({
+        callDshRpc,
+        dshRunning: true,
+      }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
       let windowInfo = null;
       if (openWindow) {
         windowInfo = openDshInJeffreyChrome({ token: health.token, appMode });
@@ -672,17 +682,22 @@ async function ensureDshWebRunning({ restart = false, openWindow = false, appMod
         reused: true,
         ...health,
         syncReport: lastSyncReport,
+        workspaceSyncReport: lastWorkspaceSyncReport,
         windowInfo,
       };
     }
     if (health.running && !health.authenticated) {
-      // Port 3080 is occupied by an unauthenticated instance whose token is rotated;
-      // restart cleanly under our patch if explicitly requested, else attempt one stop+start.
       await stopExistingDshOnPort3080();
     }
   } else {
     await stopExistingDshOnPort3080();
   }
+
+  // Pre-seed cold workspaces & CoT-stripped `.jsonl.zstd` sessions while DSH is stopped
+  lastWorkspaceSyncReport = await syncAntigravityWorkspacesAndSessionsToDsh({
+    callDshRpc: null,
+    dshRunning: false,
+  }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
 
   if (!bootInFlight) {
     bootInFlight = (async () => {
@@ -748,6 +763,12 @@ async function ensureDshWebRunning({ restart = false, openWindow = false, appMod
   }
 
   const booted = await bootInFlight;
+  // Warm live DSH workspace registry + session projection cache right after boot
+  lastWorkspaceSyncReport = await syncAntigravityWorkspacesAndSessionsToDsh({
+    callDshRpc,
+    dshRunning: true,
+  }).catch((e) => lastWorkspaceSyncReport || { ok: false, error: e?.message || String(e) });
+
   let windowInfo = null;
   if (openWindow) {
     windowInfo = openDshInJeffreyChrome({ token: booted.token, appMode });
@@ -757,6 +778,7 @@ async function ensureDshWebRunning({ restart = false, openWindow = false, appMod
     reused: false,
     ...booted,
     syncReport: lastSyncReport,
+    workspaceSyncReport: lastWorkspaceSyncReport,
     windowInfo,
   };
 }
@@ -1068,9 +1090,22 @@ async function executeDshSubagentTurn({
   let selectedModelInfo = null;
 
   if (mode === 'ask') {
-    const targetCwd = typeof cwd === 'string' && cwd.trim() ? path.resolve(cwd.trim()) : process.cwd();
+    const rawCwd =
+      typeof cwd === 'string' && cwd.trim() && fs.existsSync(cwd.trim())
+        ? path.resolve(cwd.trim())
+        : fs.existsSync(path.join(DSH_HOME, 'antigravity-memories'))
+          ? path.join(DSH_HOME, 'antigravity-memories')
+          : process.cwd();
+
+    let createReq = { cwd: rawCwd };
+    const wsRes = await callDshRpc('workspace/create', { request: { path: rawCwd } }).catch(() => ({ ok: false }));
+    const liveWsId = wsRes.value?.workspace?.workspaceId || wsRes.value?.workspace?.id || '';
+    if (wsRes.ok && liveWsId) {
+      createReq = { workspaceId: liveWsId };
+    }
+
     const created = await callDshRpc('session/create', {
-      request: { cwd: targetCwd },
+      request: createReq,
     });
     if (!created.ok) {
       throw new Error(`创建原生 DSH 会话失败: ${created.error?.message || JSON.stringify(created.error)}`);
@@ -1401,12 +1436,44 @@ const TOOLS = [
   },
   {
     name: 'dsh_sync',
-    title: '同步 Antigravity 全量插件与记忆桥到原生 DSH',
+    title: '同步 Antigravity 全量工作区、历史会话与插件至原生 DSH',
     description:
-      'Repair `~/.dsh/profiles/web/package.json` (`patchReload: "startup"`) and regenerate `~/.dsh/antigravity-shared.patch.yml` with all Antigravity stdio MCP plugins, Skill directories, and one-way memory bridge.',
+      'Sync all Antigravity workspaces, CoT-stripped main conversation histories (into DSH left-sidebar 工作区), stdio MCP plugins, and Skill directories into Native DeepSeek Harness.',
     inputSchema: {
       type: 'object',
-      properties: {},
+      properties: {
+        max_conversations: {
+          type: 'number',
+          description: 'Maximum recent Antigravity main conversations to mirror into DSH workspaces (default 25).',
+        },
+      },
+    },
+  },
+  {
+    name: 'dsh_list_authorized_results',
+    title: '列出经用户显式授权的 DSH 回传结果 (100% 零 CoT)',
+    description:
+      'List clean final results/deliverables that the user explicitly authorized inside DeepSeek Harness to share back with Antigravity. Raw DSH working memory and CoT remain strictly isolated.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'Max authorized handoff items to list (default 15).' },
+      },
+    },
+  },
+  {
+    name: 'dsh_read_authorized_result',
+    title: '读取经用户显式授权的 DSH 回传结果详情 (100% 零 CoT)',
+    description:
+      'Read a specific (or "latest") user-authorized result exported from DeepSeek Harness (`dsh-collab/.state/authorized_handoffs.json`), guaranteed 100% CoT-stripped.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        handoff_id: {
+          type: 'string',
+          description: 'Authorized handoff ID (or "latest").',
+        },
+      },
     },
   },
   {
@@ -1542,19 +1609,66 @@ async function handleToolCall(name, args = {}) {
 
     if (name === 'dsh_sync') {
       lastSyncReport = syncAntigravitySupersetToDsh();
+      const health = await probeDshHealth();
+      lastWorkspaceSyncReport = await syncAntigravityWorkspacesAndSessionsToDsh({
+        callDshRpc: health.running && health.authenticated ? callDshRpc : null,
+        dshRunning: Boolean(health.running && health.authenticated),
+        maxConversations: Number(args.max_conversations) || 25,
+      });
       const snap = await buildPanelSnapshot();
       const mcpNames = lastSyncReport.sharedMcpServers.map((s) => s.serverName).join(', ');
+      const wsTitles = (lastWorkspaceSyncReport.discoveredWorkspaces || []).map((w) => w.title).join(', ');
       const text = [
-        `已成功同步 Antigravity 超集配置至原生 DeepSeek Harness：`,
-        `- 补丁文件: ${lastSyncReport.patchFile}`,
-        `- Web Profile 修复: patchReload="${lastSyncReport.profileRepair.patchReload}"`,
+        `已成功同步 Antigravity 超集（工作区 + 会话记忆 + 插件 + Skills）至原生 DeepSeek Harness：`,
+        `- 左侧工作区同步 (${lastWorkspaceSyncReport.discoveredWorkspaces?.length || 0} 个 · 模式=${lastWorkspaceSyncReport.mode}): ${wsTitles}`,
+        `- 历史主会话镜像: ${lastWorkspaceSyncReport.mirroredSessionCount || 0} 条（已挂载至对应工作区 · 100% 物理剥离 CoT）`,
+        `- 补丁文件: ${lastSyncReport.patchFile} (patchReload="${lastSyncReport.profileRepair.patchReload}")`,
         `- 共享 MCP (${lastSyncReport.sharedMcpServers.length}): ${mcpNames}`,
         `- 共享 Skill 根目录数: ${lastSyncReport.skillRootCount}`,
       ].join('\n');
       return toolResult(text, {
         ...snap,
-        lastAction: { type: 'dsh_sync', ok: true, syncReport: lastSyncReport },
+        workspaceSync: lastWorkspaceSyncReport,
+        lastAction: { type: 'dsh_sync', ok: true, syncReport: lastSyncReport, workspaceSyncReport: lastWorkspaceSyncReport },
       });
+    }
+
+    if (name === 'dsh_list_authorized_results') {
+      const items = listAuthorizedDshHandoffs({ limit: args.limit ?? 15 });
+      if (items.length === 0) {
+        return toolResult(
+          '当前尚无经用户授权回传的 DSH 结果。（DSH 内部记忆与思维链默认对 Antigravity 严格隔离；用户可在 DSH 内说“把结论授权回传给 Antigravity”或在设置 → Antigravity 共享中心点击授权回传。）',
+          { items: [], cotStripped: true }
+        );
+      }
+      const lines = [`共有 ${items.length} 条经用户显式授权的 DSH 回传结果（100% 剥离 CoT）：`];
+      for (const it of items) {
+        lines.push(`- [${it.id}] **${it.title}** · ${it.createdAt}${it.workspacePath ? ` · 工作区: ${it.workspacePath}` : ''}`);
+      }
+      return toolResult(lines.join('\n'), { items, cotStripped: true });
+    }
+
+    if (name === 'dsh_read_authorized_result') {
+      const found = readAuthorizedDshHandoff(args.handoff_id || 'latest');
+      if (!found.found) {
+        return toolResult(found.error, found, true);
+      }
+      const h = found.handoff;
+      const lines = [
+        `# [用户已授权 DSH 回传结果] ${h.title} (${h.id})`,
+        `> 时间: ${h.createdAt} · 来源: ${h.sourceLabel} · CoT 思维链已 100% 物理剥离`,
+        h.workspacePath ? `> 关联工作区: \`${h.workspacePath}\`` : '',
+        '',
+        '## 核心结论摘要',
+        h.summary || '(无)',
+      ];
+      if (h.deliverables) {
+        lines.push('', '## 交付详情', h.deliverables);
+      }
+      if (Array.isArray(h.files) && h.files.length > 0) {
+        lines.push('', '## 关联产物文件', ...h.files.map((f) => `- \`${f}\``));
+      }
+      return toolResult(lines.filter((x) => x !== null).join('\n'), found);
     }
 
     if (name === 'dsh_ask') {

@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const name = 'antigravity-bridge-ui';
 export const inject = ['connection'];
@@ -651,12 +653,419 @@ function searchMemories(payload = {}) {
   return { query, hits };
 }
 
+function getDshCollabRoot() {
+  return path.join(getAgyConfigDir(), 'plugins', 'dsh-collab');
+}
+
+function getAuthorizedHandoffsFile() {
+  return path.join(getDshCollabRoot(), '.state', 'authorized_handoffs.json');
+}
+
+function computeFastAntigravitySignature() {
+  const parts = [];
+  const pokeFile = path.join(getDshCollabRoot(), '.state', 'realtime_poke.json');
+  try {
+    if (fs.existsSync(pokeFile)) {
+      const st = fs.statSync(pokeFile);
+      parts.push(`poke:${Math.floor(st.mtimeMs)}:${st.size}`);
+    }
+  } catch {}
+
+  const projDir = path.join(getAgyConfigDir(), 'projects');
+  try {
+    if (fs.existsSync(projDir)) {
+      const files = fs.readdirSync(projDir).filter((f) => f.endsWith('.json')).sort();
+      let maxM = 0;
+      for (const f of files) {
+        const m = fs.statSync(path.join(projDir, f)).mtimeMs;
+        if (m > maxM) maxM = m;
+      }
+      parts.push(`proj:${files.length}:${Math.floor(maxM)}`);
+    }
+  } catch {}
+
+  const brainDir = getBrainDir();
+  try {
+    if (fs.existsSync(brainDir)) {
+      const dirs = fs.readdirSync(brainDir, { withFileTypes: true });
+      const stats = [];
+      for (const d of dirs) {
+        if (!d.isDirectory() || d.name.startsWith('.')) continue;
+        const tx = path.join(brainDir, d.name, '.system_generated', 'logs', 'transcript.jsonl');
+        try {
+          const st = fs.statSync(tx);
+          stats.push({ id: d.name, m: Math.floor(st.mtimeMs), s: st.size });
+        } catch {}
+      }
+      stats.sort((a, b) => b.m - a.m);
+      for (const top of stats.slice(0, 18)) {
+        parts.push(`${top.id.slice(0, 8)}:${top.m}:${top.s}`);
+      }
+    }
+  } catch {}
+
+  return parts.join('|');
+}
+
+async function resolveLoopbackAuthCookie(port = 3080) {
+  const rtPath = path.join(getDshCollabRoot(), '.state', 'dsh_runtime.json');
+  const rt = readJsonSafe(rtPath) || {};
+  if (rt.authCookie) return rt.authCookie;
+
+  const logCandidates = [
+    path.join(getDshCollabRoot(), '.state', 'dsh_web.log'),
+    path.join(getDshHome(), 'launchers', 'dsh.log'),
+  ];
+  const tokenRe = /dsh web:\s+http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/g;
+  for (const lf of logCandidates) {
+    try {
+      if (!fs.existsSync(lf)) continue;
+      const raw = fs.readFileSync(lf, 'utf8');
+      let latest = null;
+      let m;
+      tokenRe.lastIndex = 0;
+      while ((m = tokenRe.exec(raw)) !== null) {
+        if (Number(m[1]) === port && m[2]) latest = m[2];
+      }
+      if (latest) {
+        const res = await fetch(`http://127.0.0.1:${port}/?token=${encodeURIComponent(latest)}`, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(2500),
+        });
+        const cookies =
+          typeof res.headers.getSetCookie === 'function'
+            ? res.headers.getSetCookie()
+            : [res.headers.get('set-cookie')].filter(Boolean);
+        for (const c of cookies) {
+          const cm = String(c || '').match(/(dsh-auth-[A-Za-z0-9_-]+=[^;\r\n]+)/);
+          if (cm?.[1]) return cm[1].trim();
+        }
+      }
+    } catch {}
+  }
+  return '';
+}
+
+function appendMissingTurnsToLiveSession(ctx, sp) {
+  const sessionsSvc = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions;
+  const liveSession = sessionsSvc?.get?.(sp.sessionId);
+  if (!liveSession || !Array.isArray(liveSession.log) || typeof liveSession.append !== 'function') {
+    return { appendedTurns: 0, deferred: false };
+  }
+
+  const pairs = Array.isArray(sp.pairs) ? sp.pairs : [];
+  if (pairs.length === 0) return { appendedTurns: 0, deferred: false };
+
+  const completedUserIds = new Set();
+  let pendingUserMsgId = '';
+  let turnHasAssistant = false;
+  let openTurn = false;
+  let existingLegacyRealCount = 0;
+  let hasStepKeyIds = false;
+  let maxTurnNum = 0;
+  let latestTitle = '';
+
+  for (const ev of liveSession.log) {
+    if (!ev || typeof ev !== 'object') continue;
+    if (ev.type === 'turn/start') {
+      openTurn = true;
+      pendingUserMsgId = '';
+      turnHasAssistant = false;
+      if (typeof ev.data?.turn === 'number' && ev.data.turn > maxTurnNum) {
+        maxTurnNum = ev.data.turn;
+      }
+    } else if (ev.type === 'user/message') {
+      const uid = String(ev.data?.id || '');
+      pendingUserMsgId = uid;
+      if (uid.startsWith('agy-u-') && !uid.endsWith('-init')) {
+        if (/-s\d+/.test(uid)) {
+          hasStepKeyIds = true;
+        } else {
+          existingLegacyRealCount += 1;
+        }
+      }
+    } else if (ev.type === 'assistant/message') {
+      turnHasAssistant = true;
+    } else if (ev.type === 'turn/end') {
+      if (openTurn && pendingUserMsgId && turnHasAssistant) {
+        completedUserIds.add(pendingUserMsgId);
+      }
+      openTurn = false;
+      pendingUserMsgId = '';
+      turnHasAssistant = false;
+    } else if (ev.type === 'session/title' && typeof ev.data?.title === 'string') {
+      latestTitle = ev.data.title;
+    }
+  }
+
+  // Defer cleanly whenever an active turn in DSH has not yet reached `turn/end`
+  if (openTurn) {
+    return { appendedTurns: 0, deferred: true };
+  }
+
+  let appendedTurns = 0;
+  let deferred = false;
+  for (let i = 0; i < pairs.length; i += 1) {
+    const p = pairs[i];
+    if (completedUserIds.has(p.userMsgId)) continue;
+    // Backward-compat guard for sessions initially seeded with legacy 1..N IDs (excluding `-init` placeholder!)
+    if (!hasStepKeyIds && i < existingLegacyRealCount) continue;
+
+    const nextTurn = maxTurnNum + 1;
+    let startedTurn = false;
+    try {
+      liveSession.append('turn/start', { turn: nextTurn });
+      startedTurn = true;
+      maxTurnNum = nextTurn;
+      const uEv = liveSession.append(
+        'user/message',
+        {
+          id: p.userMsgId,
+          role: 'user',
+          content: [{ type: 'text', text: p.userText }],
+          source: { kind: 'user' },
+        },
+        { surfaceOp: 'append' }
+      );
+      liveSession.append(
+        'assistant/message',
+        {
+          turn: nextTurn,
+          step: 1,
+          message: {
+            id: p.assistantMsgId,
+            role: 'assistant',
+            content: [{ type: 'text', text: p.assistantText }],
+            source: {
+              kind: 'model',
+              provider: 'antigravity-realtime',
+              model: 'antigravity-cot-stripped',
+            },
+          },
+        },
+        { surfaceOp: 'append', sourceEventSeqs: [uEv.seq] }
+      );
+      liveSession.append('turn/end', {
+        turn: nextTurn,
+        reason: { kind: 'completed' },
+      });
+      completedUserIds.add(p.userMsgId);
+      appendedTurns += 1;
+    } catch {
+      if (startedTurn) {
+        try {
+          liveSession.append('turn/end', {
+            turn: nextTurn,
+            reason: { kind: 'interrupted' },
+          });
+        } catch {}
+      }
+      deferred = true;
+      break;
+    }
+  }
+
+  if (sp.title && sp.title !== latestTitle) {
+    try {
+      liveSession.append('session/title', {
+        title: sp.title,
+        messageSeqs: [],
+        source: { kind: 'user' },
+      });
+    } catch {}
+  }
+
+  if (appendedTurns > 0) {
+    try {
+      const wsReg = typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : ctx.workspaceRegistry;
+      const list = wsReg?.list?.() || [];
+      const matchWs = list.find(
+        (w) => String(w?.path || '').toLowerCase() === String(sp.workspacePath || '').toLowerCase()
+      );
+      const firstSid = matchWs?.sessionIds?.[0];
+      if (matchWs && firstSid && firstSid !== sp.sessionId && matchWs.sessionIds.includes(sp.sessionId)) {
+        matchWs.insertSessionBefore?.(sp.sessionId, firstSid)?.catch?.(() => {});
+      }
+    } catch {}
+  }
+
+  return { appendedTurns, deferred };
+}
+
+function startRealtimeAntigravityMirror(ctx) {
+  let lastSig = '';
+  let running = false;
+  let queued = false;
+  let cachedSyncFn = null;
+  let cachedCookie = '';
+
+  const runTick = async (force = false) => {
+    if (running) {
+      queued = true;
+      return;
+    }
+    const sig = computeFastAntigravitySignature();
+    if (!force && sig === lastSig) return;
+
+    running = true;
+    try {
+      if (!cachedSyncFn) {
+        const syncModPath = path.join(getDshCollabRoot(), 'server', 'dsh_workspace_sync.mjs');
+        if (!fs.existsSync(syncModPath)) return;
+        const mod = await import(pathToFileURL(syncModPath).href);
+        cachedSyncFn = mod.syncAntigravityWorkspacesAndSessionsToDsh;
+      }
+
+      if (!cachedCookie) {
+        cachedCookie = await resolveLoopbackAuthCookie(3080);
+      }
+
+      const callDshRpc = async (endpoint, argsObj = {}, { timeoutMs = 6000 } = {}) => {
+        const doPost = async (cookie) =>
+          fetch(`http://127.0.0.1:3080/api/${endpoint}`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(cookie ? { Cookie: cookie } : {}),
+            },
+            body: JSON.stringify({
+              type: 'client-request',
+              rpcId: crypto.randomUUID(),
+              method: endpoint,
+              payload: { args: argsObj ?? {} },
+            }),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+
+        let res = await doPost(cachedCookie);
+        if (res.status === 401 || res.status === 403) {
+          cachedCookie = await resolveLoopbackAuthCookie(3080);
+          res = await doPost(cachedCookie);
+        }
+        if (!res.ok) return { ok: false };
+        const json = await res.json();
+        const inner = json.result ?? json.payload ?? json;
+        if (inner && typeof inner === 'object' && inner.ok === false) return { ok: false, error: inner.error };
+        return { ok: true, value: inner?.value ?? inner };
+      };
+
+      const sessionsSvc = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions;
+      const report = await cachedSyncFn({
+        callDshRpc,
+        dshRunning: true,
+        isLiveSessionLoaded: (sid) => Boolean(sessionsSvc?.get?.(sid)),
+        maxConversations: 25,
+      });
+
+      let anyDeferred = false;
+      if (Array.isArray(report?.sessionPayloads)) {
+        for (const sp of report.sessionPayloads) {
+          const res = appendMissingTurnsToLiveSession(ctx, sp);
+          if (res?.deferred) anyDeferred = true;
+        }
+      }
+      if (!anyDeferred) {
+        lastSig = sig;
+      }
+    } catch {
+      // swallow transient file lock errors during active write
+    } finally {
+      running = false;
+      if (queued) {
+        queued = false;
+        setTimeout(() => runTick(false), 250);
+      }
+    }
+  };
+
+  let debounceTimer = null;
+  const scheduleSoon = () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => runTick(false), 220);
+  };
+
+  const watchers = [];
+  const watchDirs = [
+    path.join(getDshCollabRoot(), '.state'),
+    path.join(getAgyConfigDir(), 'projects'),
+    getAnnotationsDir(),
+    getBrainDir(),
+  ];
+  for (const dir of watchDirs) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const w = fs.watch(dir, { persistent: false }, () => scheduleSoon());
+      watchers.push(w);
+    } catch {}
+  }
+
+  const interval = setInterval(() => runTick(false), 1800);
+  if (typeof interval.unref === 'function') interval.unref();
+
+  // Initial warm sync 1s after plugin mount
+  const initTimer = setTimeout(() => runTick(true), 1000);
+  if (typeof initTimer.unref === 'function') initTimer.unref();
+
+  return {
+    triggerNow: () => runTick(true),
+    dispose: () => {
+      clearInterval(interval);
+      clearTimeout(initTimer);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      for (const w of watchers) {
+        try {
+          w.close();
+        } catch {}
+      }
+    },
+  };
+}
+
+function publishAuthorizedResult(payload = {}) {
+  if (payload?.userAuthorized !== true) {
+    throw new Error('需要用户点击确认授权后才可回传结果至 Antigravity。');
+  }
+  const cleanTitle = stripAllCotFromText(String(payload?.title || 'DSH 授权回传结果')).slice(0, 140);
+  const cleanSummary = stripAllCotFromText(String(payload?.summary || ''));
+  const cleanDeliverables = stripAllCotFromText(String(payload?.deliverables || ''));
+  if (!cleanSummary && !cleanDeliverables) {
+    throw new Error('请填写要授权回传给 Antigravity 的结论或产物摘要。');
+  }
+  const filePath = getAuthorizedHandoffsFile();
+  const store = readJsonSafe(filePath) || { version: 1, items: [] };
+  const items = Array.isArray(store.items) ? store.items : [];
+  const handoff = {
+    id: `handoff-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
+    title: cleanTitle || 'DSH 授权回传结果',
+    summary: cleanSummary,
+    deliverables: cleanDeliverables,
+    files: [],
+    workspacePath: stripAllCotFromText(typeof payload?.workspacePath === 'string' ? payload.workspacePath : '').slice(0, 260),
+    sourceLabel: 'dsh_hub_ui_authorized',
+    userAuthorized: true,
+    cotStripped: true,
+    createdAt: new Date().toISOString(),
+  };
+  store.items = [handoff, ...items].slice(0, 50);
+  store.updatedAt = handoff.createdAt;
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(store, null, 2) + '\n', 'utf8');
+  return handoff;
+}
+
 export function apply(ctx) {
+  const mirrorDaemon = startRealtimeAntigravityMirror(ctx);
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => () => mirrorDaemon.dispose(), 'antigravity-bridge: realtime-mirror');
+  }
+
   ctx.connection.rpc.handle(
     RPC_CHANNEL,
     async (endpoint, payload) => {
       try {
         if (endpoint === 'overview') {
+          await mirrorDaemon.triggerNow();
           return { ok: true, value: getOverview(payload) };
         }
         if (endpoint === 'read-memory') {
@@ -664,6 +1073,9 @@ export function apply(ctx) {
         }
         if (endpoint === 'search-memories') {
           return { ok: true, value: searchMemories(payload) };
+        }
+        if (endpoint === 'publish-authorized-result') {
+          return { ok: true, value: publishAuthorizedResult(payload) };
         }
         return {
           ok: false,

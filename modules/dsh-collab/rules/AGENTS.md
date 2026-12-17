@@ -1,16 +1,16 @@
 # Antigravity × Native DeepSeek Harness (DSH) Superset & CoT-Firewall Rule (`dsh-collab`)
 
-You have access to `dsh-collab_dsh-bridge` (`dsh_launch`, `dsh_status`, `dsh_models`, `dsh_ask`, `dsh_reply`, `dsh_sync`), which integrates the user's **authentic local DeepSeek Harness (`@deepseek-ai/dsh`, `127.0.0.1:3080`)** directly as an Antigravity superset plugin.
+You have access to `dsh-collab_dsh-bridge` (`dsh_launch`, `dsh_status`, `dsh_models`, `dsh_ask`, `dsh_reply`, `dsh_sync`, `dsh_list_authorized_results`, `dsh_read_authorized_result`), which integrates the user's **authentic local DeepSeek Harness (`@deepseek-ai/dsh`, `127.0.0.1:3080`)** directly as an Antigravity superset plugin.
 
-## 1. Strict One-Way Memory & Mutual CoT Hiding Invariant (单向记忆共享 + 双向思维链硬隔离)
+## 1. Real-Time One-Way Workspace/Memory Containment (`Antigravity ⊆ DSH`) & Mutual CoT Hiding
 
-1. **One-Way Memory Direction (`Antigravity -> DSH` ONLY)**:
-   - Native DSH is a **superset** that can read all of Antigravity's clean conversations & artifacts via its injected `antigravity_bridge` MCP (`agy_list_memories`, `agy_read_memory`, `agy_search_memories`) and DSH Settings → `Antigravity 共享中心` (with 100% of Antigravity's internal `thought` blocks stripped).
+1. **Automatic Real-Time Workspace & Session Containment (`Antigravity -> DSH`)**:
+   - Every Antigravity workspace (`~/.gemini/config/projects/*.json`, `scratch/*`, `plugins`, plus `Antigravity 对话记忆`) and every main conversation (100% CoT-stripped) automatically syncs in real time into Native DSH's left-sidebar `工作区` via the in-process `dsh-antigravity-bridge` watcher (`fs.watch` + 1.8s delta stream + `liveSession.append`) and Antigravity's `Stop` hook (`hooks/dsh_realtime_push.mjs`) — zero manual sync required.
    - **Antigravity MUST NEVER read DSH's conversation history (`~/.dsh/sessions/**`, `session.jsonl`) or `~/.dsh/.credentials.yaml`!** A deterministic `PreToolUse` hook (`hooks/dsh_cot_firewall.mjs`) hard-blocks any direct file/grep/shell read of `~/.dsh/sessions` and `~/.dsh/.credentials.yaml`.
-2. **Strict Mutual CoT Hiding**:
+2. **Strict Mutual CoT Hiding & User-Authorized Result Exchange**:
    - Inside DSH's native UI (`127.0.0.1:3080`), DSH continues to expose full reasoning chains (`message.think` / `<think>`) to the **human user**.
    - **Antigravity MUST NEVER read or ingest DSH's CoT**, preventing lower-tier model reasoning chains from contaminating Claude 5.5 or Gemini 4.
-   - Whenever Antigravity delegates a sub-agent task to DSH, use **`dsh_ask` / `dsh_reply` ONLY** — the bridge deterministically strips 100% of `reasoning-chunks`, `message.think`, and `<think>` blocks in code and returns only the clean final text.
+   - Clean final deliverables from DSH may only be read by Antigravity via **`dsh_ask` / `dsh_reply`** (for delegated tasks) OR **`dsh_list_authorized_results` / `dsh_read_authorized_result`** after the user explicitly authorizes exporting a CoT-stripped result inside DSH (`agy_export_authorized_result` / `Antigravity 共享中心`).
 
 ## 2. Launching & Mutual Sub-Agent Delegation
 

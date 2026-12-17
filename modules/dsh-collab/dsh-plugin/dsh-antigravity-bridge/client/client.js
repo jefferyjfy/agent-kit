@@ -56,6 +56,13 @@ window.__ModuleLoader__.load({
       copiedNotice: "已复制《{title}》的干净记忆上下文到剪贴板，可直接粘贴至任意运行中的 DSH 对话！",
       sessionCreatedNotice: "已新建 DSH 对话（ID: {id}），并将《{title}》的干净记忆上下文复制到剪贴板，切回对话窗口粘贴即可开聊！",
       sessionFallbackNotice: "已将《{title}》的干净记忆上下文复制到剪贴板！请点击左侧「新建会话」并按 Ctrl+V 粘贴即可携带此记忆开始对话。",
+      handoffTitle: "授权结果回传通道（DSH → Antigravity · 需主人显式授权）",
+      handoffSub: "DSH 内部工作记忆与思维链默认对 Antigravity 物理隔离；仅当你在此显式授权（或在对话中指示调用 agy_export_authorized_result）时，才会将自动剥离 CoT 后的干净结论投递给 Antigravity。",
+      handoffInputTitle: "结果标题（例如：DSH 多模型方案对比结论）",
+      handoffInputBody: "粘贴或填写允许 Antigravity 读取的最终干净结论（所有 <think> 标签会被自动二次物理剥离）…",
+      handoffSubmit: "确认授权并回传给 Antigravity",
+      handoffSubmitting: "正在剥离 CoT 并投递…",
+      handoffSuccess: "已授权回传《{title}》(ID: {id})，Antigravity 现可通过 dsh_read_authorized_result 读取该干净结论！",
       loadFailed: "读取 Antigravity 共享中心失败：{message}",
       actionFailed: "操作失败：{message}"
     };
@@ -106,6 +113,13 @@ window.__ModuleLoader__.load({
       copiedNotice: "Copied clean memory context from “{title}” to clipboard!",
       sessionCreatedNotice: "Created new DSH session ({id}) and copied clean memory context from “{title}” to clipboard!",
       sessionFallbackNotice: "Copied clean memory context from “{title}” to clipboard! Click New Chat in the sidebar and paste (Ctrl+V) to continue.",
+      handoffTitle: "User-Authorized Result Handoff (DSH → Antigravity · Zero CoT)",
+      handoffSub: "DSH working memory & CoT stay isolated from Antigravity by default. Authorize clean final results here when you want Antigravity to read them.",
+      handoffInputTitle: "Result title",
+      handoffInputBody: "Paste or write the clean final deliverable to authorize for Antigravity (<think> tags are automatically stripped)…",
+      handoffSubmit: "Authorize & Send to Antigravity",
+      handoffSubmitting: "Sanitizing & sending…",
+      handoffSuccess: "Authorized handoff “{title}” ({id}) published for Antigravity!",
       loadFailed: "Failed to load Antigravity Hub: {message}",
       actionFailed: "Action failed: {message}"
     };
@@ -227,6 +241,62 @@ window.__ModuleLoader__.load({
         }
       }
       throw new Error("当前浏览器环境不允许写入剪贴板，请手动展开 Markdown 预览进行复制。");
+    }
+
+    function AuthorizedHandoffBox({ call, t, onNotice, onError }) {
+      const [hTitle, setHTitle] = React.useState("");
+      const [hBody, setHBody] = React.useState("");
+      const [busy, setBusy] = React.useState(false);
+
+      const submitHandoff = async () => {
+        if (!hBody.trim()) return;
+        setBusy(true);
+        try {
+          const res = rpcValue(await call("publish-authorized-result", {
+            title: hTitle.trim() || "DSH 授权回传结论",
+            summary: hBody.trim(),
+            userAuthorized: true
+          }));
+          setHTitle("");
+          setHBody("");
+          onNotice(format(t, "handoffSuccess", { title: res.title, id: res.id }));
+        } catch (cause) {
+          onError(format(t, "actionFailed", { message: messageOf(cause) }));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      return h("div", { className: "agb-block" },
+        h("div", { className: "agb-block-head" },
+          h("h3", { className: "agb-block-title" }, t("handoffTitle")),
+          h("p", { className: "agb-block-sub" }, t("handoffSub"))
+        ),
+        h("div", { className: "agb-card", style: { gap: "8px" } },
+          h("input", {
+            type: "text",
+            className: "agb-input",
+            value: hTitle,
+            placeholder: t("handoffInputTitle"),
+            onChange: (ev) => setHTitle(ev.target.value)
+          }),
+          h("textarea", {
+            className: "agb-input",
+            style: { height: "78px", padding: "8px 11px", resize: "vertical" },
+            value: hBody,
+            placeholder: t("handoffInputBody"),
+            onChange: (ev) => setHBody(ev.target.value)
+          }),
+          h("div", { style: { display: "flex", justifyContent: "flex-end" } },
+            h("button", {
+              type: "button",
+              className: "agb-btn agb-btn-primary",
+              disabled: busy || !hBody.trim(),
+              onClick: submitHandoff
+            }, busy ? t("handoffSubmitting") : t("handoffSubmit"))
+          )
+        )
+      );
     }
 
     function MemoryPreviewPanel({ memory, t, api, onNotice, onError }) {
@@ -532,6 +602,13 @@ window.__ModuleLoader__.load({
             )
           )
         ),
+
+        h(AuthorizedHandoffBox, {
+          call,
+          t,
+          onNotice: (msg) => { setActionError(null); setNotice(msg); },
+          onError: (msg) => { setNotice(null); setActionError(msg); }
+        }),
 
         h("div", { className: "agb-block" },
           h("div", { className: "agb-block-head" },

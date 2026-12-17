@@ -1,0 +1,17 @@
+{
+  "models-and-usage-role-routing-hard-gate": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/role_routing_guard.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

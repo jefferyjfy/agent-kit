@@ -12,6 +12,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/dsh_realtime_push.mjs",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

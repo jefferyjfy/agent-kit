@@ -400,13 +400,12 @@ function loadSessions() {
 }
 
 function saveSessions(data) {
-  ensureStateDir();
   const trimmed = {
     slots: data.slots || {},
     recent: (data.recent || []).slice(0, 25),
     telemetry: data.telemetry || { totalCreditsUsed: 0, totalCalls: 0, lastCreditUsed: null, lastModel: '', byModel: {} },
   };
-  fs.writeFileSync(SESSIONS_FILE, JSON.stringify(trimmed, null, 2) + '\n', 'utf8');
+  writeJsonAtomic(SESSIONS_FILE, trimmed);
 }
 
 function recordTelemetry(sessions, { model, creditUsed }) {
@@ -436,9 +435,32 @@ function extractCreditFromParsedEvents(parsed) {
     if (typeof c === 'number' && Number.isFinite(c) && c >= 0) {
       sum += c;
       found = true;
+      continue;
+    }
+    const metaCredits = ev?._meta?.['codebuddy.ai/turnUsage']?.total?.credits;
+    if (typeof metaCredits === 'number' && Number.isFinite(metaCredits) && metaCredits >= 0) {
+      sum += metaCredits;
+      found = true;
     }
   }
   return found ? Math.round(sum * 1000) / 1000 : null;
+}
+
+function killProcessTreeSafe(child) {
+  if (!child) return;
+  if (process.platform === 'win32' && child.pid) {
+    try {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      killer.unref();
+      return;
+    } catch {}
+  }
+  try {
+    child.kill('SIGKILL');
+  } catch {}
 }
 
 function discoverOfficialCodebuddyBinary() {
@@ -498,7 +520,49 @@ function probeVersion(bin) {
   }
 }
 
-function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, jsonSchema, maxTurns, timeoutSeconds }) {
+const FORBIDDEN_PRELOAD_RE =
+  /(\.dsh[\\/]+sessions|\.credentials\.ya?ml|\.secrets[\\/]|Login Data|Cookies|Web Data|Local State|\.codebuddy[\\/]+.*auth|auth\.json|\.env(\.|$))/i;
+
+function buildPreloadedFilesBlock(fileSpecs = []) {
+  if (!Array.isArray(fileSpecs) || fileSpecs.length === 0) return '';
+  const blocks = [];
+  let totalChars = 0;
+  const MAX_TOTAL_CHARS = 90000;
+  const MAX_PER_FILE = 32000;
+
+  for (const rawSpec of fileSpecs.slice(0, 8)) {
+    const p = String(rawSpec || '').trim();
+    if (!p || FORBIDDEN_PRELOAD_RE.test(p)) continue;
+    try {
+      if (!fs.existsSync(p) || !fs.statSync(p).isFile()) continue;
+      let content = fs.readFileSync(p, 'utf8');
+      if (content.length > MAX_PER_FILE) {
+        content = `${content.slice(0, MAX_PER_FILE)}\n/* ... [truncated at ${MAX_PER_FILE} chars] ... */`;
+      }
+      if (totalChars + content.length > MAX_TOTAL_CHARS) break;
+      totalChars += content.length;
+      blocks.push(`<file path="${p}">\n${content}\n</file>`);
+    } catch {
+      // skip unreadable file
+    }
+  }
+  return blocks.length > 0 ? `[Preloaded Read-Only Target Files]\n${blocks.join('\n\n')}\n\n` : '';
+}
+
+function runCodebuddyCli({
+  prompt,
+  cwd,
+  addDirs,
+  enableMcp,
+  noSessionPersistence,
+  model,
+  effort,
+  mode,
+  resumeSessionId,
+  jsonSchema,
+  maxTurns,
+  timeoutSeconds,
+}) {
   return new Promise((resolve, reject) => {
     const bin = discoverOfficialCodebuddyBinary();
     if (!bin) {
@@ -511,15 +575,44 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
     }
 
     const cliArgs = [...bin.prefixArgs, '-p', '--output-format', 'json'];
+    // Avoid cold-booting 6 global MCP servers on fast sub-agent calls unless explicitly requested
+    if (enableMcp) {
+      const sharedMcp = path.join(
+        os.homedir(),
+        '.gemini',
+        'config',
+        'plugins',
+        'plan-and-execute',
+        '.state',
+        'workbench_shared_mcp.json'
+      );
+      if (fs.existsSync(sharedMcp)) {
+        cliArgs.push('--strict-mcp-config', '--mcp-config', sharedMcp);
+      }
+    } else {
+      cliArgs.push('--strict-mcp-config');
+    }
+
     if (model) cliArgs.push('--model', model);
     if (effort && SUPPORTED_EFFORTS.includes(effort)) cliArgs.push('--effort', effort);
-    if (resumeSessionId) cliArgs.push('--resume', resumeSessionId);
+    if (resumeSessionId) {
+      cliArgs.push('--resume', resumeSessionId);
+    } else if (noSessionPersistence) {
+      cliArgs.push('--no-session-persistence');
+    }
+    cliArgs.push('--setting-sources', 'user');
     cliArgs.push('--append-system-prompt', ANTI_COT_SYSTEM_GUARDRAIL);
     if (jsonSchema) {
       cliArgs.push('--json-schema', typeof jsonSchema === 'string' ? jsonSchema : JSON.stringify(jsonSchema));
     }
-    if (Number.isInteger(maxTurns) && maxTurns > 0) {
-      cliArgs.push('--max-turns', String(maxTurns));
+    const effectiveMaxTurns = Number.isInteger(maxTurns) && maxTurns > 0 ? maxTurns : 40;
+    cliArgs.push('--max-turns', String(effectiveMaxTurns));
+
+    const extraDirs = Array.isArray(addDirs)
+      ? addDirs.map((d) => String(d || '').trim()).filter((d) => d && fs.existsSync(d))
+      : [];
+    for (const dir of extraDirs) {
+      cliArgs.push('--add-dir', dir);
     }
 
     // Mode-scoped official tool permissions (safe defaults)
@@ -527,31 +620,31 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
     if (m === 'pure_llm') {
       cliArgs.push('--tools', '', '--permission-mode', 'dontAsk');
     } else if (m === 'web_search') {
-      cliArgs.push('--tools', 'WebSearch,WebFetch', '--permission-mode', 'dontAsk');
+      cliArgs.push('--tools', 'WebSearch,WebFetch', '--permission-mode', 'bypassPermissions');
     } else if (m === 'workspace_write') {
       cliArgs.push('--permission-mode', 'acceptEdits');
     } else {
-      // read_only default
-      cliArgs.push('--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--permission-mode', 'dontAsk');
+      // read_only default: strictly restrict to read-only tools, use bypassPermissions so cross-dir reads never stall
+      cliArgs.push('--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--permission-mode', 'bypassPermissions');
     }
 
-    cliArgs.push(String(prompt || ''));
-
     const workDir = cwd && fs.existsSync(cwd) ? cwd : process.cwd();
+    // Pipe prompt over stdin instead of CLI argv to avoid Windows 32KB CreateProcess quoting/length stalls
     const child = spawn(bin.command, cliArgs, {
       cwd: workDir,
       env: buildCleanEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    try {
+      child.stdin.end(String(prompt || ''), 'utf8');
+    } catch {}
 
     let stdout = '';
     let stderr = '';
     const limitMs = Math.max(15, Math.min(240, Number(timeoutSeconds) || 120)) * 1000;
     const timer = setTimeout(() => {
-      try {
-        child.kill();
-      } catch {}
+      killProcessTreeSafe(child);
       reject(new Error(`WorkBuddy CLI timed out after ${Math.round(limitMs / 1000)}s`));
     }, limitMs);
 
@@ -565,23 +658,13 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
       clearTimeout(timer);
       const rawOut = stdout.trim();
       const rawErr = stderr.trim();
-      const combined = `${rawOut}\n${rawErr}`;
 
-      if (/Authentication required|Please use \/login|not logged in/i.test(combined)) {
-        reject(
-          new Error(
-            'WorkBuddy Code CLI 尚未登录官方账号。请在终端运行 `codebuddy` 并输入 `/login` 完成一次性官方扫码/账号登录，登录后后台桥接将永久免重复授权！'
-          )
-        );
-        return;
-      }
-
-      // Parse JSON output from `codebuddy -p --output-format json`
+      // Parse JSON output from `codebuddy -p --output-format json` FIRST
+      // (NEVER run /not logged in/ regex across rawOut before parsing, because tool_result file contents can contain those words!)
       let parsed = null;
       try {
         parsed = JSON.parse(rawOut);
       } catch {
-        // Fallback: try parsing last JSON line/object
         const idx = rawOut.lastIndexOf('{');
         if (idx >= 0) {
           try {
@@ -593,8 +676,29 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
       const extracted = parsed ? extractSafeOutputFromParsedEvents(parsed) : null;
       const resultObj = extracted?.resultObj || null;
 
+      if (!parsed) {
+        const errProbe = `${rawErr}\n${rawOut.slice(0, 600)}`;
+        if (/Authentication required|Please use \/login|not logged in/i.test(errProbe)) {
+          reject(
+            new Error(
+              'WorkBuddy Code CLI 尚未登录官方账号。请在终端运行 `codebuddy` 并输入 `/login` 完成一次性官方扫码/账号登录，登录后后台桥接将永久免重复授权！'
+            )
+          );
+          return;
+        }
+      }
+
       if (resultObj && typeof resultObj === 'object') {
         const cleanText = extracted.text;
+        const resultErrText = resultObj.is_error ? String(resultObj.result || rawErr || '') : '';
+        if (resultObj.is_error && /Authentication required|Please use \/login|not logged in/i.test(resultErrText)) {
+          reject(
+            new Error(
+              'WorkBuddy Code CLI 尚未登录官方账号。请在终端运行 `codebuddy` 并输入 `/login` 完成一次性官方扫码/账号登录，登录后后台桥接将永久免重复授权！'
+            )
+          );
+          return;
+        }
         const isAuthEmpty =
           !cleanText &&
           resultObj.duration_api_ms === 0 &&
@@ -611,7 +715,7 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
         resolve({
           exitCode: code ?? 0,
           isError: Boolean(resultObj.is_error || (code && code !== 0)),
-          text: cleanText || (resultObj.is_error ? stripReasoningAndContamination(rawErr) : ''),
+          text: cleanText || (resultObj.is_error ? stripReasoningAndContamination(resultErrText || rawErr) : ''),
           cotSanitized: true,
           sessionId: resultObj.session_id || resumeSessionId || '',
           durationMs: resultObj.duration_ms ?? null,
@@ -657,6 +761,25 @@ const TOOLS = [
       properties: {
         prompt: { type: 'string', description: 'Prompt / Task Contract to send to WorkBuddy Code CLI.' },
         cwd: { type: 'string', description: 'Optional working directory.' },
+        add_dirs: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional extra directories WorkBuddy tools may access.',
+        },
+        context_files: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'FAST PATH (~5-10s vs ~75s): Optional list of local file paths to preload inline for single-turn read_only analysis, eliminating multi-turn Read tool round-trips.',
+        },
+        enable_mcp: {
+          type: 'boolean',
+          description: 'Enable shared Antigravity MCP tools inside WorkBuddy (default false for fast sub-agent calls).',
+        },
+        max_agent_turns: {
+          type: 'number',
+          description: 'Max tool-calling turns inside a single CLI invocation (default 16).',
+        },
         model: {
           type: 'string',
           description: `Optional WorkBuddy model (${SUPPORTED_MODELS.join(', ')}).`,
@@ -845,25 +968,40 @@ async function handleTool(name, args) {
       }
     }
 
+    const preloadedBlock =
+      mode === 'read_only' && Array.isArray(a.context_files) && a.context_files.length > 0
+        ? buildPreloadedFilesBlock(a.context_files)
+        : '';
+    // When target files are preloaded in read_only mode, run single-shot pure_llm (~5-10s, ~10x cheaper!)
+    const effectiveMode = preloadedBlock ? 'pure_llm' : mode;
+    const finalPrompt = preloadedBlock ? `${preloadedBlock}[Task]\n${prompt}` : prompt;
+
     const out = await runCodebuddyCli({
-      prompt,
+      prompt: finalPrompt,
       cwd: a.cwd,
+      addDirs: a.add_dirs,
+      enableMcp: Boolean(a.enable_mcp),
+      noSessionPersistence: !slotKey && name !== 'workbuddy_reply',
+      maxTurns: Number.isInteger(a.max_agent_turns) ? a.max_agent_turns : 40,
       model,
       effort,
-      mode,
+      mode: effectiveMode,
       resumeSessionId: resumeId || undefined,
       jsonSchema: a.json_schema,
       timeoutSeconds: a.timeout_seconds || 150,
     });
 
+    // Reload fresh sessions right before saving so parallel sibling calls NEVER clobber each other!
+    const freshSessions = loadSessions();
     const nowIso = new Date().toISOString();
-    recordTelemetry(sessions, { model, creditUsed: out.creditUsed });
+    recordTelemetry(freshSessions, { model, creditUsed: out.creditUsed });
     if (typeof out.creditUsed === 'number' && Number.isFinite(out.creditUsed) && out.creditUsed >= 0) {
       recordMonthlyQuotaUsage(out.creditUsed);
     }
     if (slotKey && out.sessionId) {
-      const prevTurns = resumeId && sessions.slots[slotKey]?.session_id === resumeId ? sessions.slots[slotKey].turns || 0 : 0;
-      sessions.slots[slotKey] = {
+      const prevTurns =
+        resumeId && freshSessions.slots[slotKey]?.session_id === resumeId ? freshSessions.slots[slotKey].turns || 0 : 0;
+      freshSessions.slots[slotKey] = {
         session_id: out.sessionId,
         model,
         mode,
@@ -872,18 +1010,19 @@ async function handleTool(name, args) {
       };
     }
     if (out.sessionId) {
-      sessions.recent = sessions.recent.filter((r) => r.session_id !== out.sessionId);
-      sessions.recent.unshift({
+      freshSessions.recent = freshSessions.recent.filter((r) => r.session_id !== out.sessionId);
+      freshSessions.recent.unshift({
         session_id: out.sessionId,
         title: String(a.title || prompt.slice(0, 56)),
         model,
         mode,
+        fastPreload: Boolean(preloadedBlock),
         duration_ms: out.durationMs,
         credit_used: out.creditUsed,
         updated_at: nowIso,
       });
     }
-    saveSessions(sessions);
+    saveSessions(freshSessions);
 
     const sanitizedText = stripReasoningAndContamination(out.text);
     const structured = { ...out, text: sanitizedText, cotSanitized: true };

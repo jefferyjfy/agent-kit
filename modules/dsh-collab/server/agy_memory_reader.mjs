@@ -77,13 +77,14 @@ function readPbtxtTitle(convId) {
   }
 }
 
-function extractCleanTurnsFromTranscript(transcriptPath, maxTurns = 24) {
+export function extractCleanTurnsFromTranscript(transcriptPath, maxTurns = 120) {
   if (!fs.existsSync(transcriptPath)) return [];
   const raw = fs.readFileSync(transcriptPath, 'utf8');
   const lines = raw.split(/\r?\n/).filter(Boolean);
   const turns = [];
 
-  for (const line of lines) {
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx];
     let obj;
     try {
       obj = JSON.parse(line);
@@ -106,6 +107,7 @@ function extractCleanTurnsFromTranscript(transcriptPath, maxTurns = 24) {
     const role =
       evType === 'user_input' ||
       src === 'user_explicit' ||
+      src === 'user' ||
       evType === 'user' ||
       obj.role === 'user' ||
       obj.sender === 'user' ||
@@ -145,7 +147,6 @@ function extractCleanTurnsFromTranscript(transcriptPath, maxTurns = 24) {
     }
 
     if (!textCandidate) {
-      // Check nested user request tags in generic step records
       const rawLineCheck = typeof obj.message === 'string' ? obj.message : '';
       if (rawLineCheck) textCandidate = rawLineCheck;
     }
@@ -157,22 +158,114 @@ function extractCleanTurnsFromTranscript(transcriptPath, maxTurns = 24) {
     const inferredRole = urMatch ? 'user' : role;
     if (!inferredRole) continue;
 
-    // Skip system wakeups
-    if (!urMatch && textCandidate.includes('<SYSTEM_MESSAGE>') && !textCandidate.includes('<USER_REQUEST>')) {
+    // Skip system wakeups / context summaries without explicit user request
+    if (!urMatch && (textCandidate.includes('<SYSTEM_MESSAGE>') || textCandidate.includes('<CONTEXT_SUMMARY>')) && !textCandidate.includes('<USER_REQUEST>')) {
       continue;
     }
 
     const clean = stripAllCotFromText(urMatch ? urMatch[1] : textCandidate);
     if (!clean) continue;
 
+    const stepIndex = Number.isInteger(obj.step_index) ? obj.step_index : idx;
+    const hasToolCalls = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
+
     turns.push({
       role: inferredRole,
-      text: clean.length > 3500 ? `${clean.slice(0, 3500)}…[已截断]` : clean,
-      timestamp: obj.timestamp || obj.createdAt || '',
+      text: clean.length > 4500 ? `${clean.slice(0, 4500)}…[已截断]` : clean,
+      timestamp: obj.created_at || obj.timestamp || obj.createdAt || '',
+      stepIndex,
+      isFinalAssistantStep: inferredRole === 'assistant' && !hasToolCalls,
     });
   }
 
   return turns.slice(-maxTurns);
+}
+
+/**
+ * Group clean CoT-stripped turns into deterministic `user -> assistant` exchange pairs
+ * keyed by stable `stepKey` (`step<userStepIndex>`) so live DSH incremental `session.append`
+ * appends each new completed exchange exactly once with zero duplicates.
+ */
+export function buildDeterministicTurnPairs(conversationId, turns = [], artifacts = []) {
+  const convShort = String(conversationId || 'agy').slice(0, 8);
+  const rawGroups = [];
+
+  for (let i = 0; i < turns.length; i += 1) {
+    const t = turns[i];
+    const cleanText = stripAllCotFromText(t.text || '');
+    if (!cleanText) continue;
+    const ts = t.timestamp ? Date.parse(t.timestamp) : NaN;
+    const timeMs = Number.isFinite(ts) && ts > 0 ? Math.floor(ts) : Date.now();
+    const stepIdx = Number.isInteger(t.stepIndex) ? t.stepIndex : i;
+
+    if (t.role === 'user') {
+      rawGroups.push({
+        stepKey: `s${stepIdx}`,
+        userMsgId: `agy-u-${convShort}-s${stepIdx}`,
+        assistantMsgId: `agy-a-${convShort}-s${stepIdx}`,
+        userText: cleanText,
+        assistantParts: [],
+        hasFinalReply: false,
+        timeMs,
+      });
+    } else if (t.role === 'assistant') {
+      if (rawGroups.length === 0) {
+        rawGroups.push({
+          stepKey: `s0-a${stepIdx}`,
+          userMsgId: `agy-u-${convShort}-s0-a${stepIdx}`,
+          assistantMsgId: `agy-a-${convShort}-s0-a${stepIdx}`,
+          userText: '（Antigravity 历史上下文导入）',
+          assistantParts: [cleanText],
+          hasFinalReply: Boolean(t.isFinalAssistantStep),
+          timeMs,
+        });
+      } else {
+        const cur = rawGroups[rawGroups.length - 1];
+        cur.assistantParts.push(cleanText);
+        if (t.isFinalAssistantStep) cur.hasFinalReply = true;
+      }
+    }
+  }
+
+  // An exchange is considered settled/complete if:
+  //   - It is followed by a newer user turn (`idx < rawGroups.length - 1`), OR
+  //   - Its last assistant message was a final non-tool-call reply (`hasFinalReply === true`).
+  const completed = [];
+  for (let i = 0; i < rawGroups.length; i += 1) {
+    const g = rawGroups[i];
+    const isOlderTurn = i < rawGroups.length - 1;
+    if (!isOlderTurn && !g.hasFinalReply) {
+      // Still mid-flight in Antigravity; wait until final reply lands so we never lock an incomplete turn
+      continue;
+    }
+    const assistantText =
+      g.assistantParts.filter(Boolean).join('\n\n').trim() ||
+      '（此轮用户输入已记录，随后进入下一轮指令）';
+    completed.push({
+      stepKey: g.stepKey,
+      userMsgId: g.userMsgId,
+      assistantMsgId: g.assistantMsgId,
+      userText: g.userText,
+      assistantText,
+      timeMs: g.timeMs,
+    });
+  }
+
+  if (completed.length === 0 && Array.isArray(artifacts) && artifacts.length > 0) {
+    const artSummary = artifacts
+      .map((a) => `### 产物文档: ${a.name}\n\n${stripAllCotFromText(a.content || '').slice(0, 2500)}`)
+      .join('\n\n---\n\n');
+    completed.push({
+      stepKey: 'artifacts-only',
+      userMsgId: `agy-u-${convShort}-artifacts`,
+      assistantMsgId: `agy-a-${convShort}-artifacts`,
+      userText: '查看 Antigravity 会话关联方案与产物文档',
+      assistantText: artSummary,
+      timeMs: Date.now(),
+    });
+  }
+
+  return completed;
 }
 
 function listMarkdownArtifacts(convDir) {
@@ -239,7 +332,7 @@ export function listAntigravityMemories({ limit = 20, includeSubagents = false }
   return items.slice(0, Math.max(1, Math.min(100, Number(limit) || 20))).map(({ mtimeMs, ...rest }) => rest);
 }
 
-export function readAntigravityMemory(conversationId, { maxTurns = 20, includeArtifacts = true } = {}) {
+export function readAntigravityMemory(conversationId, { maxTurns = 120, includeArtifacts = true } = {}) {
   let targetId = String(conversationId || '').trim();
   if (!targetId || targetId === 'latest') {
     const recent = listAntigravityMemories({ limit: 1, includeSubagents: false });
