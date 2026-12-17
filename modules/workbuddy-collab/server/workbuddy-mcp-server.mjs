@@ -25,6 +25,10 @@ const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const STATE_DIR = path.join(PLUGIN_ROOT, '.state');
 const CONFIG_FILE = path.join(STATE_DIR, 'workbuddy_config.json');
 const SESSIONS_FILE = path.join(STATE_DIR, 'workbuddy_sessions.json');
+const QUOTA_FILE = path.join(STATE_DIR, 'workbuddy_quota.json');
+
+const ANTI_COT_SYSTEM_GUARDRAIL =
+  'You are an isolated WorkBuddy sub-agent returning results to a parent AI orchestrator. Output ONLY concise final conclusions, verified facts, source URLs, or minimal code diffs. NEVER output chain-of-thought, <think>/<thought>/<reasoning>/<analysis> blocks, internal deliberation, or self-talk.';
 
 const WORKBUDDY_MODEL_CATALOG = [
   // Featured 6 flagship models (curated for daily coding, reasoning, long-context & web search)
@@ -75,6 +79,275 @@ const STRIPPED_EXTERNAL_KEY_VARS = [
 
 function ensureStateDir() {
   fs.mkdirSync(STATE_DIR, { recursive: true });
+}
+
+function getLocalMonthKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function getNextMonthResetIso(date = new Date()) {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 1, 0, 0, 0, 0).toISOString();
+}
+
+function round1(n) {
+  return Math.round((Number(n) || 0) * 10) / 10;
+}
+
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function round3(n) {
+  return Math.round((Number(n) || 0) * 1000) / 1000;
+}
+
+function writeJsonAtomic(filePath, data) {
+  ensureStateDir();
+  const payload = JSON.stringify(data, null, 2) + '\n';
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, payload, 'utf8');
+    fs.renameSync(tmp, filePath);
+  } catch {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {}
+    fs.writeFileSync(filePath, payload, 'utf8');
+  }
+}
+
+function computeQuotaSummary(raw) {
+  const planLabel = String(raw.planLabel || 'Pro 会员').trim() || 'Pro 会员';
+  const monthlyBase = Math.max(0, round2(raw.monthlyBase));
+  const checkinBonus = Math.max(0, round2(raw.checkinBonus));
+  const usedBase = Math.max(0, round2(raw.usedBase));
+  const trackedUsed = Math.max(0, round3(raw.trackedUsed));
+  const monthlyTotal = Math.max(0, round2(monthlyBase + checkinBonus));
+  const usedTotal = Math.max(0, round2(usedBase + trackedUsed));
+  const remaining = Math.max(0, round2(monthlyTotal - usedTotal));
+  const remainingPercent =
+    monthlyTotal > 0 ? Math.min(100, Math.max(0, round1((remaining / monthlyTotal) * 100))) : 0;
+  return {
+    monthKey: raw.monthKey || getLocalMonthKey(),
+    planLabel,
+    monthlyBase,
+    checkinBonus,
+    monthlyTotal,
+    usedBase,
+    trackedUsed,
+    usedTotal,
+    remaining,
+    remainingPercent,
+    resetTimeIso: getNextMonthResetIso(),
+    calibrated: Boolean(raw.calibrated),
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
+}
+
+function loadRawQuotaLedger() {
+  const currentMonth = getLocalMonthKey();
+  const defaults = {
+    monthKey: currentMonth,
+    planLabel: 'Pro 会员',
+    monthlyBase: 10000,
+    checkinBonus: 0,
+    usedBase: 0,
+    trackedUsed: 0,
+    calibrated: false,
+    updatedAt: new Date().toISOString(),
+  };
+  let parsed = null;
+  try {
+    if (fs.existsSync(QUOTA_FILE)) {
+      parsed = JSON.parse(fs.readFileSync(QUOTA_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    }
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return defaults;
+  }
+  const planLabel =
+    typeof parsed.planLabel === 'string' && parsed.planLabel.trim()
+      ? parsed.planLabel.trim()
+      : defaults.planLabel;
+  const monthlyBase =
+    typeof parsed.monthlyBase === 'number' && Number.isFinite(parsed.monthlyBase) && parsed.monthlyBase >= 0
+      ? round2(parsed.monthlyBase)
+      : defaults.monthlyBase;
+
+  if (parsed.monthKey !== currentMonth) {
+    const rolled = {
+      monthKey: currentMonth,
+      planLabel,
+      monthlyBase,
+      checkinBonus: 0,
+      usedBase: 0,
+      trackedUsed: 0,
+      calibrated: false,
+      updatedAt: new Date().toISOString(),
+    };
+    try {
+      writeJsonAtomic(QUOTA_FILE, rolled);
+    } catch {}
+    return rolled;
+  }
+
+  return {
+    monthKey: currentMonth,
+    planLabel,
+    monthlyBase,
+    checkinBonus:
+      typeof parsed.checkinBonus === 'number' && Number.isFinite(parsed.checkinBonus) && parsed.checkinBonus >= 0
+        ? round2(parsed.checkinBonus)
+        : 0,
+    usedBase:
+      typeof parsed.usedBase === 'number' && Number.isFinite(parsed.usedBase) && parsed.usedBase >= 0
+        ? round2(parsed.usedBase)
+        : 0,
+    trackedUsed:
+      typeof parsed.trackedUsed === 'number' && Number.isFinite(parsed.trackedUsed) && parsed.trackedUsed >= 0
+        ? round3(parsed.trackedUsed)
+        : 0,
+    calibrated: Boolean(parsed.calibrated),
+    updatedAt: typeof parsed.updatedAt === 'string' && parsed.updatedAt ? parsed.updatedAt : new Date().toISOString(),
+  };
+}
+
+function getMonthlyQuotaSummary() {
+  return computeQuotaSummary(loadRawQuotaLedger());
+}
+
+function recordMonthlyQuotaUsage(creditUsed) {
+  if (typeof creditUsed !== 'number' || !Number.isFinite(creditUsed) || creditUsed < 0) {
+    return getMonthlyQuotaSummary();
+  }
+  const raw = loadRawQuotaLedger();
+  const next = {
+    ...raw,
+    trackedUsed: round3((Number(raw.trackedUsed) || 0) + creditUsed),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonAtomic(QUOTA_FILE, next);
+  return computeQuotaSummary(next);
+}
+
+/**
+ * Deterministic Anti-CoT-Contamination sanitizer.
+ * Strips all XML reasoning tags (including unclosed trailing tags) and leading
+ * Chinese/English chain-of-thought preambles so sub-agent reasoning NEVER leaks
+ * into high-IQ parent models (Claude/Gemini).
+ */
+function stripReasoningAndContamination(text) {
+  let s = String(text ?? '');
+  if (!s) return '';
+
+  // 1. Strip all closed <think>, <thought>, <reasoning>, <analysis> blocks (case-insensitive)
+  s = s.replace(/<(think|thought|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+
+  // 2. Strip any unclosed opening reasoning tag through end of string
+  s = s.replace(/<(think|thought|reasoning|analysis)\b[^>]*>[\s\S]*$/gi, '');
+
+  // 3. Strip any orphaned closing reasoning tags
+  s = s.replace(/<\/(think|thought|reasoning|analysis)>/gi, '');
+
+  s = s.trim();
+
+  // 4. Strip leading `思考过程[:：]` / `Reasoning:` preamble blocks followed by blank line or final-answer marker
+  const preambleLabel = '(?:思考过程|推理过程|思维链|Reasoning(?:\\s+Process)?|Thinking(?:\\s+Process)?|Chain\\s+of\\s+Thought)';
+  const finalLabel = '(?:最终答案|最终结论|最终回答|结论|回答|Final\\s+Answer|Answer)';
+
+  // 4a. Preamble directly followed by an explicit final-answer marker
+  const directFinalRe = new RegExp(
+    `^${preambleLabel}\\s*[:：][\\s\\S]*?\\r?\\n\\s*${finalLabel}\\s*[:：]\\s*`,
+    'i'
+  );
+  if (directFinalRe.test(s)) {
+    s = s.replace(directFinalRe, '').trim();
+  }
+
+  // 4b. Preamble paragraph(s) separated from the final answer by a blank line
+  const blankSepRe = new RegExp(
+    `^${preambleLabel}\\s*[:：][^\\n]*(?:\\r?\\n(?!\\r?\\n)[^\\n]*)*(?:\\r?\\n\\s*\\r?\\n)+`,
+    'i'
+  );
+  while (blankSepRe.test(s)) {
+    const next = s.replace(blankSepRe, '').trim();
+    if (!next || next === s) break;
+    s = next;
+  }
+
+  // Normalize excessive blank lines
+  s = s.replace(/\n{3,}/g, '\n\n').trim();
+  return s;
+}
+
+function extractTextFromContentBlocks(blocks) {
+  if (!Array.isArray(blocks)) return '';
+  const parts = [];
+  for (const b of blocks) {
+    if (!b || typeof b !== 'object') continue;
+    const bType = String(b.type || '').toLowerCase();
+    if (bType === 'reasoning' || bType === 'thinking' || bType === 'redacted_thinking' || bType === 'thought') {
+      continue;
+    }
+    if (bType === 'output_text' || bType === 'text' || (!bType && typeof b.text === 'string')) {
+      const t = typeof b.text === 'string' ? b.text : typeof b.content === 'string' ? b.content : '';
+      if (t) parts.push(t);
+    }
+  }
+  return parts.join('\n').trim();
+}
+
+function extractSafeOutputFromParsedEvents(parsed) {
+  const arr = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : [];
+  const nonReasoning = arr.filter((ev) => ev && typeof ev === 'object' && String(ev.type || '').toLowerCase() !== 'reasoning');
+  const resultObj = [...nonReasoning].reverse().find((ev) => ev.type === 'result') || null;
+
+  let extracted = '';
+  if (resultObj) {
+    if (typeof resultObj.result === 'string' && resultObj.result.trim()) {
+      extracted = resultObj.result;
+    } else if (Array.isArray(resultObj.content)) {
+      extracted = extractTextFromContentBlocks(resultObj.content);
+    } else if (Array.isArray(resultObj.message?.content)) {
+      extracted = extractTextFromContentBlocks(resultObj.message.content);
+    }
+  }
+
+  if (!extracted) {
+    // Fallback strictly to message/assistant output_text blocks (NEVER reasoning events)
+    const msgTexts = [];
+    for (const ev of nonReasoning) {
+      const evType = String(ev.type || '').toLowerCase();
+      if (evType === 'message' || evType === 'assistant') {
+        const blockText = extractTextFromContentBlocks(ev.content || ev.message?.content);
+        if (blockText) {
+          msgTexts.push(blockText);
+        } else if (typeof ev.message?.content === 'string' && ev.message.content.trim()) {
+          msgTexts.push(ev.message.content.trim());
+        }
+      }
+    }
+    if (msgTexts.length > 0) {
+      extracted = msgTexts[msgTexts.length - 1];
+    }
+  }
+
+  if (!extracted && !Array.isArray(parsed) && parsed && typeof parsed === 'object') {
+    const pType = String(parsed.type || '').toLowerCase();
+    if (pType !== 'reasoning') {
+      if (typeof parsed.result === 'string') extracted = parsed.result;
+      else if (typeof parsed.text === 'string') extracted = parsed.text;
+    }
+  }
+
+  return {
+    resultObj: resultObj || nonReasoning[nonReasoning.length - 1] || null,
+    text: stripReasoningAndContamination(extracted),
+  };
 }
 
 function normalizeModelId(raw, fallback) {
@@ -244,6 +517,7 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
     if (model) cliArgs.push('--model', model);
     if (effort && SUPPORTED_EFFORTS.includes(effort)) cliArgs.push('--effort', effort);
     if (resumeSessionId) cliArgs.push('--resume', resumeSessionId);
+    cliArgs.push('--append-system-prompt', ANTI_COT_SYSTEM_GUARDRAIL);
     if (jsonSchema) {
       cliArgs.push('--json-schema', typeof jsonSchema === 'string' ? jsonSchema : JSON.stringify(jsonSchema));
     }
@@ -319,14 +593,13 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
         }
       }
 
-      const resultObj = Array.isArray(parsed)
-        ? [...parsed].reverse().find((x) => x && x.type === 'result') || parsed[parsed.length - 1]
-        : parsed;
+      const extracted = parsed ? extractSafeOutputFromParsedEvents(parsed) : null;
+      const resultObj = extracted?.resultObj || null;
 
       if (resultObj && typeof resultObj === 'object') {
-        const text = String(resultObj.result ?? resultObj.text ?? '').trim();
+        const cleanText = extracted.text;
         const isAuthEmpty =
-          !text &&
+          !cleanText &&
           resultObj.duration_api_ms === 0 &&
           (!resultObj.usage || (resultObj.usage.input_tokens === 0 && resultObj.usage.output_tokens === 0));
         if (isAuthEmpty) {
@@ -341,7 +614,8 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
         resolve({
           exitCode: code ?? 0,
           isError: Boolean(resultObj.is_error || (code && code !== 0)),
-          text: text || rawOut || rawErr,
+          text: cleanText || (resultObj.is_error ? stripReasoningAndContamination(rawErr) : ''),
+          cotSanitized: true,
           sessionId: resultObj.session_id || resumeSessionId || '',
           durationMs: resultObj.duration_ms ?? null,
           usage: resultObj.usage || null,
@@ -358,10 +632,12 @@ function runCodebuddyCli({ prompt, cwd, model, effort, mode, resumeSessionId, js
       resolve({
         exitCode: 0,
         isError: false,
-        text: rawOut || rawErr,
+        text: stripReasoningAndContamination(rawOut || rawErr),
+        cotSanitized: true,
         sessionId: resumeSessionId || '',
         durationMs: null,
         usage: null,
+        creditUsed: null,
         numTurns: 1,
       });
     });
@@ -476,11 +752,14 @@ async function handleTool(name, args) {
     const bin = discoverOfficialCodebuddyBinary();
     const version = probeVersion(bin);
     const sessions = loadSessions();
+    const quota = getMonthlyQuotaSummary();
     const info = {
       installed: Boolean(bin),
       binaryPath: bin?.displayPath || null,
       version,
+      cotIsolation: true,
       config: cfg,
+      quota,
       supportedModels: SUPPORTED_MODELS,
       activeSlots: Object.keys(sessions.slots).length,
       recentSessions: sessions.recent.slice(0, 6),
@@ -489,7 +768,9 @@ async function handleTool(name, args) {
       `WorkBuddy Code CLI 官方桥接状态`,
       `• 安装状态: ${bin ? `已安装 (${version || 'unknown'})` : '未找到 (运行 npm install -g @tencent-ai/codebuddy-code)'}`,
       `• 官方入口: ${bin?.displayPath || 'n/a'}`,
+      `• CoT 隔离防污染: ON（自动剥离 <think>/reasoning，仅透传精简结论）`,
       `• 默认模型: ${cfg.defaultModel} · 联网搜索模型: ${cfg.searchModel} · 推理档位: ${cfg.defaultEffort}`,
+      `• 本月会员积分 (${quota.planLabel} · ${quota.monthKey}): 剩余 ${quota.remaining} / 本月总额 ${quota.monthlyTotal} (${quota.remainingPercent}%) · 已用 ${quota.usedTotal} (基准 ${quota.usedBase} + 本机追踪 ${quota.trackedUsed} · 签到加成 +${quota.checkinBonus})`,
       `• 支持模型: ${SUPPORTED_MODELS.join(', ')}`,
       `• 登录提示: 首次使用请在终端执行 \`codebuddy\` → \`/login\` 完成官方会员登录。`,
     ];
@@ -525,6 +806,9 @@ async function handleTool(name, args) {
     });
     const sessions = loadSessions();
     recordTelemetry(sessions, { model, creditUsed: out.creditUsed });
+    if (typeof out.creditUsed === 'number' && Number.isFinite(out.creditUsed) && out.creditUsed >= 0) {
+      recordMonthlyQuotaUsage(out.creditUsed);
+    }
     sessions.recent.unshift({
       session_id: out.sessionId,
       title: `Search: ${query.slice(0, 50)}`,
@@ -535,9 +819,11 @@ async function handleTool(name, args) {
       updated_at: new Date().toISOString(),
     });
     saveSessions(sessions);
+    const sanitizedText = stripReasoningAndContamination(out.text);
+    const structured = { ...out, text: sanitizedText, cotSanitized: true };
     return toolResult(
-      `[WorkBuddy Search · ${model}${out.creditUsed !== null && out.creditUsed !== undefined ? ` · ${out.creditUsed} 积分` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]\n\n${out.text}`,
-      out,
+      `[WorkBuddy Sub-Agent · ${model} · CoT已剥离 · web_search${out.creditUsed !== null && out.creditUsed !== undefined ? ` · ${out.creditUsed} 积分` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]\n\n${sanitizedText}`,
+      structured,
       out.isError
     );
   }
@@ -575,6 +861,9 @@ async function handleTool(name, args) {
 
     const nowIso = new Date().toISOString();
     recordTelemetry(sessions, { model, creditUsed: out.creditUsed });
+    if (typeof out.creditUsed === 'number' && Number.isFinite(out.creditUsed) && out.creditUsed >= 0) {
+      recordMonthlyQuotaUsage(out.creditUsed);
+    }
     if (slotKey && out.sessionId) {
       const prevTurns = resumeId && sessions.slots[slotKey]?.session_id === resumeId ? sessions.slots[slotKey].turns || 0 : 0;
       sessions.slots[slotKey] = {
@@ -599,8 +888,10 @@ async function handleTool(name, args) {
     }
     saveSessions(sessions);
 
-    const header = `[WorkBuddy Code · ${model} · ${mode}${out.creditUsed !== null && out.creditUsed !== undefined ? ` · ${out.creditUsed} 积分` : ''}${out.sessionId ? ` · session=${out.sessionId.slice(0, 8)}` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]`;
-    return toolResult(`${header}\n\n${out.text}`, out, out.isError);
+    const sanitizedText = stripReasoningAndContamination(out.text);
+    const structured = { ...out, text: sanitizedText, cotSanitized: true };
+    const header = `[WorkBuddy Sub-Agent · ${model} · CoT已剥离 · ${mode}${out.creditUsed !== null && out.creditUsed !== undefined ? ` · ${out.creditUsed} 积分` : ''}${out.sessionId ? ` · session=${out.sessionId.slice(0, 8)}` : ''}${out.durationMs ? ` · ${out.durationMs}ms` : ''}]`;
+    return toolResult(`${header}\n\n${sanitizedText}`, structured, out.isError);
   }
 
   return toolResult(`Unknown tool: ${name}`, null, true);

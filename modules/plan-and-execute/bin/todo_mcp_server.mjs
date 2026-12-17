@@ -1027,6 +1027,37 @@ const USAGE_TOOLS = [
     _meta: APP_ONLY_META,
   },
   {
+    name: 'workbuddy_ui_update_quota',
+    title: 'Update WorkBuddy monthly credit quota ledger (app-only)',
+    description:
+      'App-only: update or calibrate WorkBuddy monthly credit quota (planLabel, monthlyBase, checkinBonus, usedBase, remaining, resetMonth) from Models & Usage UI.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        planLabel: { type: 'string' },
+        monthlyBase: { type: 'number' },
+        checkinBonus: { type: 'number' },
+        usedBase: { type: 'number' },
+        remaining: { type: 'number' },
+        resetMonth: { type: 'boolean' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'workbuddy_ui_checkin_now',
+    title: 'Run WorkBuddy daily auto check-in now (app-only)',
+    description:
+      'App-only: execute WorkBuddy daily credit auto-checkin script immediately and return updated check-in & monthly quota status.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        force: { type: 'boolean' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
     name: 'external_model_ask',
     title: 'Call configured external official API provider',
     description:
@@ -1167,9 +1198,14 @@ function formatUsageSummary(snap, focus = 'all') {
   const wb = snap?.externalProviders?.workbuddy;
   if (wb) {
     const wbModel = wb.defaultModelMeta ? `${wb.defaultModelMeta.label} (${wb.defaultModelMeta.creditRate})` : wb.defaultModel || 'deepseek-v4-pro';
+    const wbQ = wb.quota;
+    const wbQuotaStr = wbQ
+      ? ` · 剩余 ${wbQ.remaining} / 本月总额 ${wbQ.monthlyTotal} · 已用 ${wbQ.usedTotal}`
+      : '';
+    const wbCotStr = wb.cotIsolation !== false ? ' · CoT隔离=ON' : '';
     const wbCred = wb.telemetry && wb.telemetry.totalCalls > 0 ? ` · 本机桥接已耗 ${wb.telemetry.totalCreditsUsed} 积分 (${wb.telemetry.totalCalls} 次)` : '';
     lines.push(
-      `• WorkBuddy 会员积分池（官方 CLI ${wb.installed ? `v${wb.version || 'CLI'}` : '未安装'} · 持久登录）: 默认 ${wbModel} / effort=${wb.defaultEffort || 'medium'} · 搜索 ${wb.searchModel || 'deepseek-v4.1-flash'}${wbCred}`
+      `• WorkBuddy 会员积分池（官方 CLI ${wb.installed ? `v${wb.version || 'CLI'}` : '未安装'} · 持久登录${wbCotStr}）: 默认 ${wbModel} / effort=${wb.defaultEffort || 'medium'} · 搜索 ${wb.searchModel || 'deepseek-v4.1-flash'}${wbQuotaStr}${wbCred}`
     );
   }
   return lines.join('\n');
@@ -1339,6 +1375,46 @@ async function handleUsageTool(name, args) {
           ...snap,
           externalProviders: res.state,
           lastAction: { type: 'workbuddy_ui_ping', ok: res.ping.ok, ping: res.ping },
+        },
+        false
+      );
+    }
+
+    if (name === 'workbuddy_ui_update_quota') {
+      const ext = await loadExternalProviders();
+      const quota = ext.updateWorkbuddyQuota(a);
+      const externalProviders = ext.getExternalProvidersPublic();
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(
+        `WorkBuddy 本月积分账本已更新：剩余 ${quota.remaining} / 本月总额 ${quota.monthlyTotal} · 已用 ${quota.usedTotal}（${quota.remainingPercent}%）`,
+        {
+          ...snap,
+          externalProviders,
+          lastAction: { type: 'workbuddy_ui_update_quota', ok: true, quota },
+        },
+        false
+      );
+    }
+
+    if (name === 'workbuddy_ui_checkin_now') {
+      const ext = await loadExternalProviders();
+      const res = await ext.runWorkbuddyCheckinNow({ force: a.force === true });
+      const snap = await getUsageSnapshot({ refresh: false });
+      const msg = res.ok
+        ? `WorkBuddy 每日签到已完成：${res.checkin?.lastMessage || res.checkin?.lastStatus || 'OK'}`
+        : `WorkBuddy 每日签到未通过：${res.error || res.checkin?.lastMessage || '未知错误'}`;
+      return toolResult(
+        msg,
+        {
+          ...snap,
+          externalProviders: res.state,
+          lastAction: {
+            type: 'workbuddy_ui_checkin_now',
+            ok: Boolean(res.ok),
+            checkin: res.checkin,
+            quota: res.quota,
+            error: res.error || '',
+          },
         },
         false
       );

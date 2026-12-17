@@ -20,6 +20,7 @@ const TODO_STORE_FILE = path.join(PLUGIN_ROOT, '.state', 'todo_boards.json');
 
 const USAGE_AGG_PATH = path.join(PLUGIN_ROOT, 'bin', 'usage_aggregator.mjs');
 const EXTERNAL_PROVIDERS_PATH = path.join(PLUGIN_ROOT, 'bin', 'external_providers.mjs');
+const PARALLEL_CHAT_PATH = path.join(PLUGIN_ROOT, 'bin', 'parallel_chat.mjs');
 const USAGE_CACHE_TTL_MS = 8000;
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -46,6 +47,17 @@ function loadExtProvMod() {
     });
   }
   return extProvPromise;
+}
+
+let parallelChatPromise = null;
+function loadParallelChatMod() {
+  if (!parallelChatPromise) {
+    parallelChatPromise = import(pathToFileURL(PARALLEL_CHAT_PATH).href).catch((err) => {
+      parallelChatPromise = null;
+      throw err;
+    });
+  }
+  return parallelChatPromise;
 }
 
 const usageCache = { value: null, at: 0, inflight: null, lastError: null };
@@ -830,6 +842,94 @@ app.api('/api/workbuddy/ping', async () => {
     const ext = await loadExtProvMod();
     const res = await ext.pingWorkbuddyLive();
     return { ok: true, ping: res.ping, externalProviders: res.state };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/workbuddy/quota', async (data) => {
+  try {
+    const ext = await loadExtProvMod();
+    if (typeof ext.updateWorkbuddyQuota !== 'function') {
+      return { ok: false, error: '当前 external_providers 模块尚未启用积分校准接口' };
+    }
+    const raw = await ext.updateWorkbuddyQuota(data || {});
+    const externalProviders = raw?.providers ? raw : (raw?.state || ext.getExternalProvidersPublic());
+    return { ok: true, result: raw, externalProviders };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/workbuddy/checkin', async (data) => {
+  try {
+    const ext = await loadExtProvMod();
+    if (typeof ext.runWorkbuddyCheckinNow !== 'function') {
+      return { ok: false, error: '当前 external_providers 模块尚未启用每日签到接口' };
+    }
+    const raw = await ext.runWorkbuddyCheckinNow(data || {});
+    const externalProviders = raw?.providers ? raw : (raw?.state || ext.getExternalProvidersPublic());
+    return {
+      ok: raw?.ok !== false,
+      error: raw?.ok === false ? String(raw?.error || raw?.checkin?.lastMessage || '签到脚本执行失败') : '',
+      checkin: raw?.checkin || raw,
+      externalProviders,
+    };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+// ===== Isolated Parallel Chat Window APIs =====
+app.api('/api/chat/state', async (data) => {
+  try {
+    const pc = await loadParallelChatMod();
+    const state = pc.getChatState({ sessionId: data?.sessionId });
+    return { ok: true, state };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'GET');
+
+app.api('/api/chat/new', async (data) => {
+  try {
+    const pc = await loadParallelChatMod();
+    return pc.createChatSession(data || {});
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/chat/delete', async (data) => {
+  try {
+    const pc = await loadParallelChatMod();
+    return pc.deleteChatSession(data?.sessionId || data?.id);
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/chat/model', async (data) => {
+  try {
+    const pc = await loadParallelChatMod();
+    return pc.updateChatSessionModel(data || {});
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}, 'POST');
+
+app.api('/api/chat/send', async (data) => {
+  try {
+    const pc = await loadParallelChatMod();
+    const res = await pc.sendChatMessage(data || {});
+    let externalProviders = null;
+    try {
+      const ext = await loadExtProvMod();
+      externalProviders = ext.getExternalProvidersPublic();
+    } catch {
+      externalProviders = null;
+    }
+    return { ...res, externalProviders };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }

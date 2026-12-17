@@ -15,6 +15,19 @@
   let extMsg = { kind: '', text: '' };
   let scWbExpanded = false;
   let scWbShowAll = false;
+  const wbDraft = { total: null, remaining: null };
+  let wbActionBusy = false;
+
+  // Parallel Main Chat Window (`#view-chat`) isolated state
+  let pcState = null;
+  let pcMounted = false;
+  let pcShowAllWb = false;
+  let pcSending = false;
+  let pcPendingPrompt = '';
+  let pcErrorText = '';
+  let pcLastMsgHash = '';
+  let pcLastCatalogHash = '';
+  let pcLastSessionHash = '';
 
   // Models tab UI drafts (survive re-renders)
   const draft = { model: null, effort: null, max5h: null, max7d: null };
@@ -98,11 +111,15 @@
     activeTab = tab || 'agents';
     document.querySelectorAll('.sub-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === activeTab));
     document.getElementById('btn-open-ext-corner')?.classList.toggle('active', activeTab === 'providers');
-    for (const name of ['agents', 'models', 'feed', 'providers']) {
+    for (const name of ['agents', 'chat', 'models', 'feed', 'providers']) {
       document.getElementById(`view-${name}`)?.classList.toggle('active', activeTab === name);
     }
     if (activeTab === 'providers') {
       renderExternalProviders(latestExtState);
+    } else if (activeTab === 'chat') {
+      ensureParallelChatReady();
+    } else if (activeTab === 'models' && latestUsage) {
+      renderModels(latestUsage);
     }
   }
   document.querySelectorAll('.sub-tab').forEach((btn) => {
@@ -524,11 +541,54 @@
     const extra = catalog.filter((m) => !m.featured);
     const activeMeta = catalog.find((m) => m.id === wb.defaultModel) || featured[0] || { label: wb.defaultModel || 'deepseek-v4-pro', creditRate: '~0.5x', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
     const tele = wb.telemetry || {};
-    const teleLine = tele.totalCalls > 0 ? `本机桥接已耗 ${tele.totalCreditsUsed} 积分 (${tele.totalCalls}次)` : '按 Token × 模型倍率扣分';
+    const teleLine = tele.totalCalls > 0 ? `桥接已耗 ${tele.totalCreditsUsed} 分 (${tele.totalCalls}次)` : '按 Token × 模型倍率扣分';
+
+    // Monthly Credit Bar + Calibration + Daily Check-in
+    const q = wb.quota || null;
+    const ck = wb.checkin || null;
+    const monthlyBase = numOrNull(q?.monthlyBase);
+    const monthlyTotal = numOrNull(q?.monthlyTotal) ?? (monthlyBase !== null ? (monthlyBase + (numOrNull(q?.checkinBonus) || 0)) : null);
+    const usedTotal = numOrNull(q?.usedTotal) ?? numOrNull(tele.totalCreditsUsed) ?? 0;
+    const remaining = numOrNull(q?.remaining) ?? (monthlyTotal !== null ? Math.max(0, Math.round((monthlyTotal - usedTotal) * 100) / 100) : null);
+    const remPct = numOrNull(q?.remainingPercent) ?? (monthlyTotal && monthlyTotal > 0 && remaining !== null ? Math.round((remaining / monthlyTotal) * 1000) / 10 : null);
+    if (wbDraft.total === null) wbDraft.total = monthlyBase !== null ? String(monthlyBase) : (monthlyTotal !== null ? String(monthlyTotal) : '');
+    if (wbDraft.remaining === null) wbDraft.remaining = remaining !== null ? String(remaining) : '';
+
+    const quotaHeadText =
+      monthlyTotal !== null && remaining !== null
+        ? `剩余 ${remaining} / 本月总额 ${monthlyTotal}`
+        : `桥接累计已用 ${usedTotal} 积分（填写下方总额与剩余即可校准）`;
+    const quotaFootLeft =
+      q
+        ? `已用 ${usedTotal}${numOrNull(q.trackedUsed) !== null ? ` (含桥接 ${q.trackedUsed})` : ''}${numOrNull(q.checkinBonus) > 0 ? ` · 签到 +${q.checkinBonus}` : ''}`
+        : teleLine;
+    const quotaResetHtml = q?.resetTimeIso ? cdSpan(q.resetTimeIso) : '<span class="m-sub">月度重置</span>';
+    const calTag = q ? (q.calibrated ? '<span class="wb-pill-ok">已校准</span>' : '<span class="wb-pill-pending">未校准</span>') : '';
+    const planTag = q?.planLabel ? `<span class="m-sub">· ${esc(q.planLabel)}</span>` : '';
+    const isoTag = wb.cotIsolation !== false ? '<span class="wb-pill-iso" title="跨模型切换时自动清除思考链，绝不污染其他模型">CoT 隔离</span>' : '';
+
+    const checkinRowHtml = `
+      <div class="wb-checkin-row">
+        <div class="wb-checkin-info">
+          <div class="wb-checkin-title">
+            <span>📅 每日自动签到</span>
+            ${
+              ck?.todayClaimed
+                ? `<span class="wb-pill-ok">✓ 今日已领${numOrNull(ck.creditsAddedToday) > 0 ? ' +' + esc(ck.creditsAddedToday) : ''}</span>`
+                : '<span class="wb-pill-pending">今日待签</span>'
+            }
+            ${numOrNull(ck?.streakDays) > 0 ? `<span class="corner-mini-pill">连签 ${esc(ck.streakDays)} 天</span>` : ''}
+            ${(ck?.scheduledTaskInstalled || ck?.taskInstalled) ? '<span class="corner-mini-pill">定时任务 ✓</span>' : ''}
+          </div>
+          <div class="wb-checkin-sub">${esc(ck?.lastMessage || (ck?.lastDate ? `上次签到：${ck.lastDate}` : '点击右侧按钮可立即触发签到或同步状态'))}</div>
+        </div>
+        <button type="button" class="btn-ghost pc-btn-sm" id="btn-wb-checkin-now" ${wbActionBusy ? 'disabled' : ''}>${wbActionBusy ? '签到中…' : '立即签到'}</button>
+      </div>`;
+
     const listModels = scWbShowAll ? catalog : featured;
     const rowsHtml = scWbExpanded
       ? `
-        <div style="margin-top:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px;">
           ${listModels
             .map((m) => {
               const act = m.id === wb.defaultModel;
@@ -537,7 +597,7 @@
                 <div class="sess-row" style="cursor:pointer;padding:6px 8px;border-radius:7px;background:${act ? 'rgba(6,182,212,0.12)' : 'rgba(255,255,255,0.025)'};border:1px solid ${act ? 'rgba(6,182,212,0.4)' : 'rgba(255,255,255,0.05)'};" data-sc-wb-pick="${esc(m.id)}">
                   <span style="display:flex;align-items:center;gap:6px;min-width:0;">
                     <span style="color:#22d3ee;">${act ? '✓' : '·'}</span>
-                    <span style="font-weight:${act ? '600' : '500'};color:var(--text-1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.label)}</span>
+                    <span style="font-weight:${act ? '600' : '500'};color:var(--foreground,#e6edf3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.label)}</span>
                     <span class="corner-mini-pill">${esc(m.creditRate)}</span>
                   </span>
                   <span class="sess-meta">${isSearch ? '搜索默认' : esc(m.creditBadge || '')}</span>
@@ -556,13 +616,36 @@
         </div>`
       : '';
     return `
-      <div class="m-card" style="border-color:rgba(6,182,212,0.28);">
+      <div class="m-card m-workbuddy">
         <div class="m-title" id="btn-sc-wb-toggle" style="cursor:pointer;justify-content:space-between;">
-          <span><span class="ext-dot" style="background:#06b6d4"></span> WorkBuddy 会员积分池 <span class="m-sub">${wb.installed ? 'v' + esc(wb.version || 'CLI') : '未安装'}</span></span>
-          <span class="m-sub" style="color:#22d3ee;">${scWbExpanded ? '收起 ▴' : '展开选择 ▾'}</span>
+          <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="ext-dot" style="background:#06b6d4"></span>
+            WorkBuddy 会员积分池
+            <span class="m-sub">${wb.installed ? 'v' + esc(wb.version || 'CLI') : '未安装'}</span>
+            ${planTag}
+            ${isoTag}
+          </span>
+          <span class="m-sub" style="color:#22d3ee;">${scWbExpanded ? '收起模型 ▴' : '选模型 ▾'}</span>
         </div>
-        <div class="fam-foot" style="margin-top:2px;">
-          <span>当前：${esc(activeMeta.label)} (${esc(activeMeta.creditRate)}) · ${esc(wb.defaultEffort || 'medium')}</span>
+        <div class="wb-quota-box">
+          <div class="fam-head">
+            <span class="fam-name" style="font-size:11.5px;">${esc(quotaHeadText)} ${calTag}</span>
+            <span class="fam-pct lvl-txt-${levelOf(remPct)}">${fmtPct(remPct)}</span>
+          </div>
+          ${bar(remPct)}
+          <div class="fam-foot">
+            <span>${esc(quotaFootLeft)}</span>
+            <span>${quotaResetHtml}</span>
+          </div>
+          <div class="wb-cal-row">
+            <label>月度总额 <input type="number" step="1" min="0" class="wb-cal-input" id="wb-cal-total" placeholder="如 1000" value="${esc(wbDraft.total)}" /></label>
+            <label>当前剩余 <input type="number" step="0.1" min="0" class="wb-cal-input" id="wb-cal-rem" placeholder="如 850" value="${esc(wbDraft.remaining)}" /></label>
+            <button type="button" class="btn-ghost pc-btn-sm" id="btn-wb-cal-save" ${wbActionBusy ? 'disabled' : ''}>保存校准</button>
+          </div>
+        </div>
+        ${checkinRowHtml}
+        <div class="fam-foot">
+          <span>当前模型：${esc(activeMeta.label)} (${esc(activeMeta.creditRate)}) · ${esc(wb.defaultEffort || 'medium')}</span>
           <span>${esc(teleLine)}</span>
         </div>
         ${rowsHtml}
@@ -617,6 +700,69 @@
         const j = await r.json();
         if (j?.ok && j.externalProviders) { latestExtState = j.externalProviders; actionMsg = { kind: 'ok', text: `✓ WorkBuddy 思考深度已设为 ${eff}` }; renderModels(latestUsage); }
       });
+    });
+    container.querySelector('#wb-cal-total')?.addEventListener('input', (e) => { wbDraft.total = e.target.value; });
+    container.querySelector('#wb-cal-rem')?.addEventListener('input', (e) => { wbDraft.remaining = e.target.value; });
+    container.querySelector('#btn-wb-cal-save')?.addEventListener('click', async () => {
+      if (wbActionBusy) return;
+      const totalNum = wbDraft.total !== '' && wbDraft.total !== null ? Number(wbDraft.total) : undefined;
+      const remNum = wbDraft.remaining !== '' && wbDraft.remaining !== null ? Number(wbDraft.remaining) : undefined;
+      if ((totalNum !== undefined && !Number.isFinite(totalNum)) || (remNum !== undefined && !Number.isFinite(remNum))) {
+        setMsg('err', '请输入有效的数字进行积分校准');
+        return;
+      }
+      const patch = {};
+      if (totalNum !== undefined) { patch.monthlyBase = totalNum; patch.monthlyTotal = totalNum; }
+      if (remNum !== undefined) { patch.remaining = remNum; }
+      if (Object.keys(patch).length === 0) {
+        setMsg('err', '请至少填写月度总额或当前剩余积分');
+        return;
+      }
+      wbActionBusy = true;
+      setMsg('pending', '正在保存 WorkBuddy 积分校准…');
+      try {
+        const r = await sfetch('/api/workbuddy/quota', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+        const j = await r.json();
+        if (j?.ok) {
+          if (j.externalProviders) latestExtState = j.externalProviders;
+          wbDraft.total = null;
+          wbDraft.remaining = null;
+          lastExtHash = '';
+          actionMsg = { kind: 'ok', text: '✓ WorkBuddy 积分额度校准已保存' };
+          renderModels(latestUsage);
+        } else {
+          setMsg('err', `校准失败：${j?.error || '未知错误'}`);
+        }
+      } catch (err) {
+        setMsg('err', `校准请求失败：${err?.message || err}`);
+      } finally {
+        wbActionBusy = false;
+      }
+    });
+    container.querySelector('#btn-wb-checkin-now')?.addEventListener('click', async () => {
+      if (wbActionBusy) return;
+      wbActionBusy = true;
+      setMsg('pending', '正在执行 WorkBuddy 每日签到…');
+      renderModels(latestUsage);
+      try {
+        const r = await sfetch('/api/workbuddy/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        const j = await r.json();
+        if (j?.ok) {
+          if (j.externalProviders) latestExtState = j.externalProviders;
+          wbDraft.total = null;
+          wbDraft.remaining = null;
+          lastExtHash = '';
+          const msg = j?.checkin?.lastMessage || j?.checkin?.message || 'WorkBuddy 每日签到已完成';
+          actionMsg = { kind: 'ok', text: `✓ ${msg}` };
+        } else {
+          actionMsg = { kind: 'err', text: `签到失败：${j?.error || '未知错误'}` };
+        }
+      } catch (err) {
+        actionMsg = { kind: 'err', text: `签到请求失败：${err?.message || err}` };
+      } finally {
+        wbActionBusy = false;
+        renderModels(latestUsage);
+      }
     });
   }
 
@@ -866,7 +1012,7 @@
       draft.effort = null; // re-derive from supported levels
       renderModels(latestUsage);
     });
-    root.querySelectorAll('.eff-btn').forEach((b) => {
+    root.querySelectorAll('.eff-btn[data-effort]').forEach((b) => {
       b.addEventListener('click', () => {
         draft.effort = b.getAttribute('data-effort');
         renderModels(latestUsage);
@@ -896,6 +1042,703 @@
     void cx;
   }
 
+  // ===== 💬 平行对话 (Isolated Parallel Main Chat Window) =====
+  const PC_MODES = [
+    { id: 'pure_llm', label: '纯对话' },
+    { id: 'web_search', label: '联网搜索' },
+    { id: 'read_only', label: '只读仓库' },
+  ];
+
+  function getActiveChatSession() {
+    if (!pcState || !Array.isArray(pcState.sessions) || pcState.sessions.length === 0) return null;
+    return pcState.sessions.find((s) => s.id === pcState.activeSessionId) || pcState.sessions[0];
+  }
+
+  function renderInlineMarkdownSafe(escapedText) {
+    // Input is already HTML-escaped via esc(); only apply safe inline spans & line breaks.
+    return escapedText
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\r?\n/g, '<br/>');
+  }
+
+  function renderChatMarkdown(rawText) {
+    const src = String(rawText ?? '');
+    if (!src) return '';
+    // 1. Split fenced code blocks first so code is preserved verbatim & escaped
+    const fenceRe = /```([A-Za-z0-9_+#.-]*)\r?\n?([\s\S]*?)```/g;
+    let out = '';
+    let lastIdx = 0;
+    let match;
+    while ((match = fenceRe.exec(src)) !== null) {
+      const before = src.slice(lastIdx, match.index);
+      out += renderInlineSegment(before);
+      const lang = (match[1] || '').trim();
+      const code = (match[2] || '').replace(/\r?\n$/, '');
+      out += `<pre class="pc-pre">${lang ? `<span class="pc-pre-lang">${esc(lang)}</span>` : ''}<code>${esc(code)}</code></pre>`;
+      lastIdx = fenceRe.lastIndex;
+    }
+    out += renderInlineSegment(src.slice(lastIdx));
+    return out;
+  }
+
+  function renderInlineSegment(segment) {
+    if (!segment) return '';
+    const inlineCodeRe = /`([^`\n]+)`/g;
+    let out = '';
+    let last = 0;
+    let m;
+    while ((m = inlineCodeRe.exec(segment)) !== null) {
+      out += renderInlineMarkdownSafe(esc(segment.slice(last, m.index)));
+      out += `<code class="pc-code">${esc(m[1])}</code>`;
+      last = inlineCodeRe.lastIndex;
+    }
+    out += renderInlineMarkdownSafe(esc(segment.slice(last)));
+    return out;
+  }
+
+  function pcEngineOf(modelRef) {
+    const r = String(modelRef || '');
+    if (r.startsWith('workbuddy:')) return 'workbuddy';
+    if (r.startsWith('ext:')) return 'ext';
+    if (r.startsWith('codex:')) return 'codex';
+    return 'workbuddy';
+  }
+
+  function pcModelDisplayLabel(modelRef) {
+    const r = String(modelRef || '');
+    if (r.startsWith('workbuddy:')) {
+      const id = r.slice('workbuddy:'.length);
+      const meta = (latestExtState?.workbuddy?.modelCatalog || []).find((m) => m.id === id);
+      return meta ? `WorkBuddy · ${meta.label}` : `WorkBuddy · ${id}`;
+    }
+    if (r.startsWith('ext:')) {
+      const rest = r.slice(4);
+      const sep = rest.indexOf(':');
+      const pid = sep > 0 ? rest.slice(0, sep) : rest;
+      const mid = sep > 0 ? rest.slice(sep + 1) : '';
+      const prov = (latestExtState?.providers || []).find((p) => p.id === pid);
+      return `${prov?.shortName || prov?.name || pid} · ${mid}`;
+    }
+    if (r.startsWith('codex:')) {
+      return `Codex Plus · ${r.slice(6)}`;
+    }
+    return r || 'AI';
+  }
+
+  function pcSupportedEfforts(modelRef) {
+    const eng = pcEngineOf(modelRef);
+    if (eng === 'workbuddy') {
+      const id = String(modelRef || '').slice('workbuddy:'.length);
+      const meta = (latestExtState?.workbuddy?.modelCatalog || []).find((m) => m.id === id);
+      return Array.isArray(meta?.efforts) && meta.efforts.length ? meta.efforts : ['low', 'medium', 'high', 'xhigh', 'max'];
+    }
+    if (eng === 'codex') {
+      const slug = String(modelRef || '').slice('codex:'.length);
+      const meta = (latestUsage?.codex?.models || []).find((m) => m.slug === slug);
+      return Array.isArray(meta?.supportedReasoningLevels) && meta.supportedReasoningLevels.length
+        ? meta.supportedReasoningLevels
+        : ['low', 'medium', 'high', 'xhigh'];
+    }
+    return [];
+  }
+
+  function mountParallelChatScaffold() {
+    if (pcMounted) return;
+    const root = document.getElementById('view-chat');
+    if (!root) return;
+    pcMounted = true;
+    root.innerHTML = `
+      <div class="pc-shell">
+        <div class="pc-session-bar">
+          <select id="pc-session-sel" class="sw-select pc-session-sel" aria-label="选择平行对话会话"></select>
+          <button type="button" id="pc-btn-new" class="btn-ghost pc-btn-sm" title="新建独立平行对话">+ 新对话</button>
+          <button type="button" id="pc-btn-del" class="pc-btn-danger" title="删除当前平行对话">删除</button>
+        </div>
+        <div class="pc-model-bar">
+          <div class="pc-model-row">
+            <select id="pc-model-sel" class="sw-select pc-model-sel" aria-label="选择模型"></select>
+            <button type="button" id="pc-btn-all-wb" class="btn-corner-api" title="展开或折叠 WorkBuddy 其余 14 款模型">全部 ▾</button>
+          </div>
+          <div class="pc-controls-row">
+            <div class="pc-chip-group" id="pc-effort-group"></div>
+            <div class="pc-chip-group" id="pc-mode-group"></div>
+          </div>
+          <div class="pc-cot-badge">
+            <span>🔒 CoT 隔离防污染 · 不混入主对话</span>
+            <span id="pc-engine-hint" class="m-sub"></span>
+          </div>
+        </div>
+        <div id="pc-messages" class="pc-messages"></div>
+        <div id="pc-error" class="pc-error hidden">
+          <span id="pc-error-text"></span>
+          <button type="button" id="pc-error-close" class="pc-copy-btn">✕</button>
+        </div>
+        <div class="pc-composer">
+          <textarea id="pc-input" class="pc-textarea" rows="1" placeholder="输入消息… (Enter 发送 · Shift+Enter 换行 · 可中途随时切换模型)"></textarea>
+          <button type="button" id="pc-send-btn" class="pc-send-btn">发送</button>
+        </div>
+      </div>`;
+
+    const selSession = root.querySelector('#pc-session-sel');
+    const selModel = root.querySelector('#pc-model-sel');
+    const btnNew = root.querySelector('#pc-btn-new');
+    const btnDel = root.querySelector('#pc-btn-del');
+    const btnAllWb = root.querySelector('#pc-btn-all-wb');
+    const effortGroup = root.querySelector('#pc-effort-group');
+    const modeGroup = root.querySelector('#pc-mode-group');
+    const messagesEl = root.querySelector('#pc-messages');
+    const errClose = root.querySelector('#pc-error-close');
+    const textarea = root.querySelector('#pc-input');
+    const sendBtn = root.querySelector('#pc-send-btn');
+
+    function autoResizeTextarea() {
+      if (!textarea) return;
+      textarea.style.height = 'auto';
+      textarea.style.height = `${Math.min(140, Math.max(36, textarea.scrollHeight))}px`;
+    }
+
+    selSession?.addEventListener('change', async (e) => {
+      const sid = e.target.value;
+      if (!sid) return;
+      await fetchParallelChatState(sid);
+    });
+
+    btnNew?.addEventListener('click', async () => {
+      if (pcSending) return;
+      const cur = getActiveChatSession();
+      try {
+        const r = await sfetch('/api/chat/new', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ modelRef: cur?.modelRef, effort: cur?.effort, mode: cur?.mode }),
+        });
+        const j = await r.json();
+        if (j?.ok && j.state) {
+          pcState = j.state;
+          pcErrorText = '';
+          pcLastMsgHash = '';
+          pcLastSessionHash = '';
+          pcLastCatalogHash = '';
+          syncParallelChatUI(true);
+          textarea?.focus();
+        }
+      } catch (err) {
+        setParallelChatError(`新建对话失败：${err?.message || err}`);
+      }
+    });
+
+    btnDel?.addEventListener('click', async () => {
+      if (pcSending) return;
+      const cur = getActiveChatSession();
+      if (!cur) return;
+      try {
+        const r = await sfetch('/api/chat/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: cur.id }),
+        });
+        const j = await r.json();
+        if (j?.ok && j.state) {
+          pcState = j.state;
+          pcErrorText = '';
+          pcLastMsgHash = '';
+          pcLastSessionHash = '';
+          pcLastCatalogHash = '';
+          syncParallelChatUI(true);
+        }
+      } catch (err) {
+        setParallelChatError(`删除对话失败：${err?.message || err}`);
+      }
+    });
+
+    btnAllWb?.addEventListener('click', () => {
+      pcShowAllWb = !pcShowAllWb;
+      btnAllWb.textContent = pcShowAllWb ? '仅精选 ▴' : '全部 ▾';
+      pcLastCatalogHash = '';
+      refreshParallelChatModelOptions();
+    });
+
+    selModel?.addEventListener('change', async (e) => {
+      const modelRef = e.target.value;
+      if (!modelRef) return;
+      const cur = getActiveChatSession();
+      const supported = pcSupportedEfforts(modelRef);
+      const nextEffort = supported.length && !supported.includes(cur?.effort) ? supported[Math.min(1, supported.length - 1)] : cur?.effort;
+      await updateParallelChatSettings({ modelRef, effort: nextEffort });
+    });
+
+    effortGroup?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-pc-eff]');
+      if (!btn || pcSending) return;
+      const effort = btn.getAttribute('data-pc-eff');
+      if (effort) await updateParallelChatSettings({ effort });
+    });
+
+    modeGroup?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-pc-mode]');
+      if (!btn || pcSending) return;
+      const mode = btn.getAttribute('data-pc-mode');
+      if (mode) await updateParallelChatSettings({ mode });
+    });
+
+    messagesEl?.addEventListener('click', async (e) => {
+      const copyBtn = e.target.closest('[data-pc-copy]');
+      if (copyBtn) {
+        const idx = Number(copyBtn.getAttribute('data-pc-copy'));
+        const cur = getActiveChatSession();
+        const msg = cur?.messages?.[idx];
+        if (msg?.text) {
+          try {
+            await navigator.clipboard.writeText(msg.text);
+            copyBtn.textContent = '✓ 已复制';
+            copyBtn.classList.add('copied');
+            setTimeout(() => {
+              copyBtn.textContent = '复制';
+              copyBtn.classList.remove('copied');
+            }, 1500);
+          } catch {
+            // fallback selection copy
+            const ta = document.createElement('textarea');
+            ta.value = msg.text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch { /* ignore */ }
+            ta.remove();
+            copyBtn.textContent = '✓ 已复制';
+            setTimeout(() => { copyBtn.textContent = '复制'; }, 1500);
+          }
+        }
+        return;
+      }
+      const quickBtn = e.target.closest('[data-pc-quick]');
+      if (quickBtn && textarea) {
+        textarea.value = quickBtn.getAttribute('data-pc-quick') || '';
+        autoResizeTextarea();
+        textarea.focus();
+      }
+    });
+
+    errClose?.addEventListener('click', () => {
+      setParallelChatError('');
+    });
+
+    textarea?.addEventListener('input', autoResizeTextarea);
+    textarea?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendParallelChat();
+      }
+    });
+    sendBtn?.addEventListener('click', () => sendParallelChat());
+  }
+
+  function setParallelChatError(text) {
+    pcErrorText = String(text || '').trim();
+    const box = document.getElementById('pc-error');
+    const txt = document.getElementById('pc-error-text');
+    if (!box || !txt) return;
+    if (pcErrorText) {
+      txt.textContent = pcErrorText;
+      box.classList.remove('hidden');
+    } else {
+      txt.textContent = '';
+      box.classList.add('hidden');
+    }
+  }
+
+  function updateChatCountBadge() {
+    const el = document.getElementById('chat-count');
+    if (!el || !pcState) return;
+    el.textContent = String((pcState.sessions || []).length);
+  }
+
+  function refreshParallelChatSessions() {
+    const sel = document.getElementById('pc-session-sel');
+    if (!sel || !pcState) return;
+    const h = JSON.stringify({
+      a: pcState.activeSessionId,
+      s: (pcState.sessions || []).map((s) => [s.id, s.title, (s.messages || []).length]),
+    });
+    if (h === pcLastSessionHash) return;
+    if (document.activeElement === sel) return;
+    pcLastSessionHash = h;
+    sel.innerHTML = (pcState.sessions || [])
+      .map((s) => {
+        const cnt = (s.messages || []).length;
+        const label = `${s.title || '新平行对话'}${cnt > 0 ? ` (${Math.ceil(cnt / 2)}轮)` : ''}`;
+        return `<option value="${esc(s.id)}" ${s.id === pcState.activeSessionId ? 'selected' : ''}>${esc(label)}</option>`;
+      })
+      .join('');
+  }
+
+  function refreshParallelChatModelOptions() {
+    const sel = document.getElementById('pc-model-sel');
+    if (!sel) return;
+    const cur = getActiveChatSession();
+    const activeRef = cur?.modelRef || 'workbuddy:deepseek-v4-pro';
+
+    const wbCatalog = Array.isArray(latestExtState?.workbuddy?.modelCatalog) && latestExtState.workbuddy.modelCatalog.length
+      ? latestExtState.workbuddy.modelCatalog
+      : [
+          { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', creditRate: '~0.11x', creditBadge: '省分主力', featured: true },
+          { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', creditRate: '~0.5x', creditBadge: '最新推理', featured: true },
+          { id: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', creditRate: '~1.2-1.6x', creditBadge: '长文旗舰', featured: true },
+          { id: 'kimi-k3.1-pro-highspeed', label: 'Kimi K3.1 Pro 极速', creditRate: '~1.6-2.0x', creditBadge: '高倍极速', featured: true },
+          { id: 'glm-5.4', label: 'GLM-5.4', creditRate: '~0.7-1.0x', creditBadge: '中文旗舰', featured: true },
+          { id: 'hy4flash-free', label: '混元 Hy4 Flash (限免)', creditRate: '0x', creditBadge: '0 积分限免', featured: true },
+        ];
+    const configuredProviders = (latestExtState?.providers || []).filter((p) => p.hasKey && p.enabled);
+    const codexModels = (latestUsage?.codex?.models || []).filter((m) => m.visibility !== 'hide' || m.slug === latestUsage?.codex?.activeModel);
+
+    const catalogHash = JSON.stringify({
+      activeRef,
+      showAll: pcShowAllWb,
+      wb: wbCatalog.map((m) => m.id),
+      ext: configuredProviders.map((p) => [p.id, p.defaultModel, p.models]),
+      cx: codexModels.map((m) => m.slug),
+      cxAct: latestUsage?.codex?.activeModel || '',
+    });
+    if (catalogHash === pcLastCatalogHash) return;
+    if (document.activeElement === sel) return;
+    pcLastCatalogHash = catalogHash;
+
+    const wbFeatured = wbCatalog.filter((m) => m.featured);
+    const wbExtra = wbCatalog.filter((m) => !m.featured);
+    const activeIsExtra = activeRef.startsWith('workbuddy:') && wbExtra.some((m) => `workbuddy:${m.id}` === activeRef);
+
+    let html = '';
+    html += `<optgroup label="★ WorkBuddy 精选 6 款（会员积分）">`;
+    for (const m of wbFeatured) {
+      const val = `workbuddy:${m.id}`;
+      html += `<option value="${esc(val)}" ${val === activeRef ? 'selected' : ''}>${esc(m.label)} [${esc(m.creditRate)}]${m.creditBadge ? ' · ' + esc(m.creditBadge) : ''}</option>`;
+    }
+    html += `</optgroup>`;
+
+    if ((pcShowAllWb || activeIsExtra) && wbExtra.length > 0) {
+      html += `<optgroup label="WorkBuddy 扩展 ${wbExtra.length} 款">`;
+      for (const m of wbExtra) {
+        const val = `workbuddy:${m.id}`;
+        if (!pcShowAllWb && val !== activeRef) continue;
+        html += `<option value="${esc(val)}" ${val === activeRef ? 'selected' : ''}>${esc(m.label)} [${esc(m.creditRate)}]</option>`;
+      }
+      html += `</optgroup>`;
+    }
+
+    html += `<optgroup label="🔑 已配官网 API（直连官方）">`;
+    if (configuredProviders.length > 0) {
+      for (const p of configuredProviders) {
+        const models = Array.isArray(p.models) && p.models.length ? p.models : [p.defaultModel].filter(Boolean);
+        for (const mid of models) {
+          const val = `ext:${p.id}:${mid}`;
+          html += `<option value="${esc(val)}" ${val === activeRef ? 'selected' : ''}>${esc(p.shortName || p.name)} · ${esc(mid)}</option>`;
+        }
+      }
+    } else {
+      html += `<option value="" disabled>(尚未配置外部 API · 点右上角 API 池添加)</option>`;
+    }
+    html += `</optgroup>`;
+
+    const cxList = codexModels.length
+      ? codexModels
+      : [{ slug: latestUsage?.codex?.activeModel || 'gpt-6.3-astra', displayName: latestUsage?.codex?.activeModel || 'gpt-6.3-astra' }];
+    html += `<optgroup label="◈ Codex Plus（纯会员防扣费锁）">`;
+    for (const m of cxList) {
+      const val = `codex:${m.slug}`;
+      html += `<option value="${esc(val)}" ${val === activeRef ? 'selected' : ''}>◈ ${esc(m.displayName || m.slug)}</option>`;
+    }
+    html += `</optgroup>`;
+
+    sel.innerHTML = html;
+    // Ensure activeRef stays selected even if provider key was cleared later
+    if (![...sel.options].some((o) => o.value === activeRef)) {
+      const opt = document.createElement('option');
+      opt.value = activeRef;
+      opt.textContent = pcModelDisplayLabel(activeRef);
+      opt.selected = true;
+      sel.insertBefore(opt, sel.firstChild);
+    } else {
+      sel.value = activeRef;
+    }
+
+    const btnAll = document.getElementById('pc-btn-all-wb');
+    if (btnAll) btnAll.textContent = pcShowAllWb ? '仅精选 ▴' : `全部(${wbCatalog.length}) ▾`;
+  }
+
+  function renderParallelChatControls() {
+    const cur = getActiveChatSession();
+    const modelRef = cur?.modelRef || 'workbuddy:deepseek-v4-pro';
+    const effort = cur?.effort || 'medium';
+    const mode = cur?.mode || 'pure_llm';
+    const eng = pcEngineOf(modelRef);
+
+    const effGroup = document.getElementById('pc-effort-group');
+    if (effGroup) {
+      const levels = pcSupportedEfforts(modelRef);
+      if (levels.length > 0) {
+        effGroup.innerHTML =
+          `<span class="pc-chip-lbl">思考</span>` +
+          levels
+            .map((lv) => `<button type="button" class="eff-btn ${lv === effort ? 'active' : ''}" data-pc-eff="${esc(lv)}">${esc(lv)}</button>`)
+            .join('');
+      } else {
+        effGroup.innerHTML = `<span class="pc-chip-lbl">思考：官网 API 默认</span>`;
+      }
+    }
+
+    const modeGroup = document.getElementById('pc-mode-group');
+    if (modeGroup) {
+      if (eng === 'workbuddy') {
+        modeGroup.innerHTML =
+          `<span class="pc-chip-lbl">模式</span>` +
+          PC_MODES.map((m) => `<button type="button" class="pc-mode-btn ${m.id === mode ? 'active' : ''}" data-pc-mode="${esc(m.id)}">${esc(m.label)}</button>`).join('');
+      } else if (eng === 'codex') {
+        modeGroup.innerHTML = `<span class="pc-chip-lbl">模式：只读沙箱 (Triple-Lock)</span>`;
+      } else {
+        modeGroup.innerHTML = `<span class="pc-chip-lbl">模式：直连官方 API</span>`;
+      }
+    }
+
+    const hintEl = document.getElementById('pc-engine-hint');
+    if (hintEl) {
+      hintEl.textContent =
+        eng === 'workbuddy'
+          ? 'WorkBuddy 官方 CLI'
+          : eng === 'codex'
+            ? 'Codex Plus 纯会员'
+            : '官方 API 保险箱';
+    }
+  }
+
+  function renderParallelChatMessages(forceScroll = false) {
+    const box = document.getElementById('pc-messages');
+    if (!box) return;
+    const cur = getActiveChatSession();
+    const msgs = Array.isArray(cur?.messages) ? cur.messages : [];
+    const hash = JSON.stringify({
+      id: cur?.id || '',
+      n: msgs.length,
+      lastId: msgs[msgs.length - 1]?.id || '',
+      sending: pcSending,
+      pending: pcPendingPrompt,
+    });
+    if (hash === pcLastMsgHash && !forceScroll) return;
+    pcLastMsgHash = hash;
+
+    const wasNearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 64;
+
+    if (msgs.length === 0 && !pcSending) {
+      box.innerHTML = `
+        <div class="pc-welcome">
+          <div class="pc-welcome-title">💬 平行主对话窗口</div>
+          <div class="pc-welcome-sub">
+            与 WorkBuddy（DeepSeek V4 / Kimi K3.1 / GLM-5.4 / 混元限免）、已配官网 API 或 Codex Plus 独立对话。<br/>
+            支持<strong>中途任意切换模型</strong>，历史严格剥离 CoT 思考链，绝不污染主对话与其他模型。
+          </div>
+          <div class="pc-quick-pills">
+            <button type="button" class="pc-quick-pill" data-pc-quick="帮我快速梳理一个技术方案的优缺点对比">方案优缺点对比</button>
+            <button type="button" class="pc-quick-pill" data-pc-quick="请用通俗直观的方式解释下面这个概念：">概念快速讲解</button>
+            <button type="button" class="pc-quick-pill" data-pc-quick="请联网查一下最新的框架发布动态并总结要点">联网快搜总结</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    const parts = msgs.map((m, idx) => {
+      if (m.role === 'user') {
+        return `
+          <div class="pc-msg pc-msg-user">
+            <div class="pc-body">${renderChatMarkdown(m.text)}</div>
+          </div>`;
+      }
+      const eng = m.engine || pcEngineOf(m.modelRef);
+      const label = m.modelLabel || pcModelDisplayLabel(m.modelRef);
+      const metaBits = [];
+      if (typeof m.creditUsed === 'number' && Number.isFinite(m.creditUsed)) {
+        metaBits.push(`-${m.creditUsed} 积分`);
+      }
+      if (typeof m.latencyMs === 'number' && Number.isFinite(m.latencyMs)) {
+        metaBits.push(`${(m.latencyMs / 1000).toFixed(1)}s`);
+      }
+      const metaHtml = metaBits.length ? `<span class="pc-meta-pill">${esc(metaBits.join(' · '))}</span>` : '';
+      const handoffHtml =
+        m.contextMode === 'clean_handoff'
+          ? '<span class="pc-handoff-pill" title="已自动剥离上轮模型 CoT，仅传入干净问答上下文">↻ 净上下文切换</span>'
+          : '';
+      const thinkHtml = m.thinking
+        ? `<details class="pc-think"><summary>💭 思考过程（仅本地展示，不回传模型）</summary><div class="pc-think-body">${esc(m.thinking)}</div></details>`
+        : '';
+      return `
+        <div class="pc-msg pc-msg-assistant eng-${esc(eng)}">
+          <div class="pc-msg-head">
+            <div class="pc-head-left">
+              <span class="pc-model-pill eng-${esc(eng)}">${esc(label)}</span>
+              ${metaHtml}
+              ${handoffHtml}
+            </div>
+            <button type="button" class="pc-copy-btn" data-pc-copy="${idx}">复制</button>
+          </div>
+          ${thinkHtml}
+          <div class="pc-body">${renderChatMarkdown(m.text)}</div>
+        </div>`;
+    });
+
+    if (pcSending && pcPendingPrompt) {
+      const curRef = cur?.modelRef || 'workbuddy:deepseek-v4-pro';
+      const curEng = pcEngineOf(curRef);
+      parts.push(`
+        <div class="pc-msg pc-msg-user">
+          <div class="pc-body">${renderChatMarkdown(pcPendingPrompt)}</div>
+        </div>
+        <div class="pc-msg pc-msg-assistant pc-msg-pending eng-${esc(curEng)}">
+          <div class="pc-msg-head">
+            <div class="pc-head-left">
+              <span class="pc-model-pill eng-${esc(curEng)}">${esc(pcModelDisplayLabel(curRef))}</span>
+              <span class="pc-meta-pill"><span class="pc-spinner" style="vertical-align:-2px;margin-right:4px;"></span>生成中…</span>
+            </div>
+          </div>
+        </div>`);
+    }
+
+    box.innerHTML = parts.join('');
+    if (forceScroll || wasNearBottom || pcSending) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  function updateParallelChatSendingUI() {
+    const btn = document.getElementById('pc-send-btn');
+    if (!btn) return;
+    btn.disabled = pcSending;
+    btn.innerHTML = pcSending ? '<span class="pc-spinner"></span>思考中' : '发送';
+  }
+
+  function syncParallelChatUI(forceScroll = false) {
+    updateChatCountBadge();
+    if (!pcMounted) return;
+    refreshParallelChatSessions();
+    refreshParallelChatModelOptions();
+    renderParallelChatControls();
+    renderParallelChatMessages(forceScroll);
+    updateParallelChatSendingUI();
+  }
+
+  async function fetchParallelChatState(sessionId) {
+    try {
+      const qs = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const r = await sfetch(`/api/chat/state${qs}`, { method: 'GET', headers: { 'X-Sidecar-Background-Poll': '1' } });
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j?.ok && j.state) {
+        pcState = j.state;
+        pcLastMsgHash = '';
+        pcLastSessionHash = '';
+        pcLastCatalogHash = '';
+        syncParallelChatUI(true);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  async function ensureParallelChatReady() {
+    mountParallelChatScaffold();
+    if (!pcState) {
+      await fetchParallelChatState();
+    } else {
+      syncParallelChatUI(false);
+    }
+  }
+
+  async function updateParallelChatSettings(patch) {
+    const cur = getActiveChatSession();
+    if (!cur) return;
+    try {
+      const r = await sfetch('/api/chat/model', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: cur.id, ...patch }),
+      });
+      const j = await r.json();
+      if (j?.ok && j.state) {
+        pcState = j.state;
+        pcLastCatalogHash = '';
+        syncParallelChatUI(false);
+      } else if (j?.error) {
+        setParallelChatError(j.error);
+      }
+    } catch (err) {
+      setParallelChatError(`切换设置失败：${err?.message || err}`);
+    }
+  }
+
+  async function sendParallelChat() {
+    if (pcSending) return;
+    const textarea = document.getElementById('pc-input');
+    const text = (textarea?.value || '').trim();
+    if (!text) return;
+
+    const cur = getActiveChatSession();
+    const savedDraft = text;
+    if (textarea) {
+      textarea.value = '';
+      textarea.style.height = '36px';
+    }
+    pcSending = true;
+    pcPendingPrompt = text;
+    setParallelChatError('');
+    pcLastMsgHash = '';
+    syncParallelChatUI(true);
+
+    try {
+      const r = await sfetch('/api/chat/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: cur?.id || '',
+          text,
+          modelRef: cur?.modelRef,
+          effort: cur?.effort,
+          mode: cur?.mode,
+        }),
+      });
+      const j = await r.json();
+      if (j?.ok && j.state) {
+        pcState = j.state;
+        if (j.externalProviders) {
+          latestExtState = j.externalProviders;
+          lastExtHash = '';
+          wbDraft.total = null;
+          wbDraft.remaining = null;
+        }
+        pcPendingPrompt = '';
+        pcSending = false;
+        pcLastMsgHash = '';
+        pcLastSessionHash = '';
+        syncParallelChatUI(true);
+      } else {
+        pcPendingPrompt = '';
+        pcSending = false;
+        pcLastMsgHash = '';
+        if (textarea && !textarea.value.trim()) {
+          textarea.value = savedDraft;
+        }
+        setParallelChatError(j?.error || '发送失败，请稍后重试');
+        syncParallelChatUI(false);
+      }
+    } catch (err) {
+      pcPendingPrompt = '';
+      pcSending = false;
+      pcLastMsgHash = '';
+      if (textarea && !textarea.value.trim()) {
+        textarea.value = savedDraft;
+      }
+      setParallelChatError(`发送请求失败：${err?.message || err}`);
+      syncParallelChatUI(false);
+    }
+  }
+
   // Defer re-render while the user is interacting with form controls in the models tab.
   function modelsViewHasFocus() {
     const a = document.activeElement;
@@ -922,6 +1765,12 @@
     lastExtHash = h;
     if (activeTab === 'providers') {
       renderExternalProviders(extState);
+    } else if (activeTab === 'models' && latestUsage) {
+      renderModels(latestUsage);
+    }
+    if (pcMounted) {
+      // Only refreshes model dropdown options if catalog actually changed; NEVER touches textarea or messages!
+      refreshParallelChatModelOptions();
     }
   }
 
@@ -951,6 +1800,9 @@
     if (modelsViewHasFocus()) return; // retry on next poll
     lastUsageHash = h;
     renderModels(usage);
+    if (pcMounted) {
+      refreshParallelChatModelOptions();
+    }
   }
 
   async function poll() {
@@ -1012,5 +1864,6 @@
   void latestSnap;
 
   poll();
+  fetchParallelChatState();
   setInterval(poll, 500);
 })();

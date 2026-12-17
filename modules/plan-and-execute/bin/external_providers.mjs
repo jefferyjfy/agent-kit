@@ -10,13 +10,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 
 const VAULT_DIR = path.join(os.homedir(), '.agent-vault');
 const VAULT_FILE = path.join(VAULT_DIR, 'external_providers.json');
-const WORKBUDDY_STATE_DIR = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'workbuddy-collab', '.state');
+const WORKBUDDY_PLUGIN_DIR = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'workbuddy-collab');
+const WORKBUDDY_STATE_DIR = path.join(WORKBUDDY_PLUGIN_DIR, '.state');
 const WORKBUDDY_CONFIG_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_config.json');
 const WORKBUDDY_SESSIONS_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_sessions.json');
+const WORKBUDDY_QUOTA_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_quota.json');
+const WORKBUDDY_CHECKIN_FILE = path.join(WORKBUDDY_STATE_DIR, 'workbuddy_checkin.json');
+const WORKBUDDY_CHECKIN_SCRIPT = path.join(WORKBUDDY_PLUGIN_DIR, 'scripts', 'workbuddy_auto_checkin.ps1');
+const WORKBUDDY_CHECKIN_TASK_NAME = 'WorkBuddy-Daily-AutoCheckin';
 
 export const WORKBUDDY_MODEL_CATALOG = [
   // Featured 6 flagship models (curated for daily coding, reasoning, long-context & web search)
@@ -429,6 +434,369 @@ export function setWebTaskProvider(providerId) {
   return getExternalProvidersPublic();
 }
 
+// ===== Deterministic Anti-CoT-Contamination Sanitizer =====
+export function stripReasoningText(text) {
+  let s = String(text ?? '');
+  if (!s) return '';
+
+  // 1. Strip all closed <think>, <thought>, <reasoning>, <analysis> blocks (case-insensitive)
+  s = s.replace(/<(think|thought|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+
+  // 2. Strip any unclosed opening reasoning tag through end of string
+  s = s.replace(/<(think|thought|reasoning|analysis)\b[^>]*>[\s\S]*$/gi, '');
+
+  // 3. Strip any orphaned closing tags
+  s = s.replace(/<\/(think|thought|reasoning|analysis)>/gi, '');
+
+  s = s.trim();
+
+  // 4. Strip leading `思考过程[:：]` / `Reasoning:` preamble blocks followed by blank line or final-answer marker
+  const preambleLabel = '(?:思考过程|推理过程|思维链|Reasoning(?:\\s+Process)?|Thinking(?:\\s+Process)?|Chain\\s+of\\s+Thought)';
+  const finalLabel = '(?:最终答案|最终结论|最终回答|结论|回答|Final\\s+Answer|Answer)';
+
+  const directFinalRe = new RegExp(
+    `^${preambleLabel}\\s*[:：][\\s\\S]*?\\r?\\n\\s*${finalLabel}\\s*[:：]\\s*`,
+    'i'
+  );
+  if (directFinalRe.test(s)) {
+    s = s.replace(directFinalRe, '').trim();
+  }
+
+  const blankSepRe = new RegExp(
+    `^${preambleLabel}\\s*[:：][^\\n]*(?:\\r?\\n(?!\\r?\\n)[^\\n]*)*(?:\\r?\\n\\s*\\r?\\n)+`,
+    'i'
+  );
+  while (blankSepRe.test(s)) {
+    const next = s.replace(blankSepRe, '').trim();
+    if (!next || next === s) break;
+    s = next;
+  }
+
+  return s.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+// ===== WorkBuddy Monthly Credit Ledger & Auto Check-in Helpers =====
+function wbRound1(n) {
+  return Math.round((Number(n) || 0) * 10) / 10;
+}
+
+function wbRound2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function wbRound3(n) {
+  return Math.round((Number(n) || 0) * 1000) / 1000;
+}
+
+function getLocalMonthKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function getLocalDateKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getNextMonthResetIso(date = new Date()) {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 1, 0, 0, 0, 0).toISOString();
+}
+
+function writeWorkbuddyJsonAtomic(filePath, data) {
+  fs.mkdirSync(WORKBUDDY_STATE_DIR, { recursive: true });
+  const payload = JSON.stringify(data, null, 2) + '\n';
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, payload, 'utf8');
+    fs.renameSync(tmp, filePath);
+  } catch {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {}
+    fs.writeFileSync(filePath, payload, 'utf8');
+  }
+}
+
+function computeWorkbuddyQuotaView(raw) {
+  const planLabel = String(raw.planLabel || 'Pro 会员').trim() || 'Pro 会员';
+  const monthlyBase = Math.max(0, wbRound2(raw.monthlyBase));
+  const checkinBonus = Math.max(0, wbRound2(raw.checkinBonus));
+  const usedBase = Math.max(0, wbRound2(raw.usedBase));
+  const trackedUsed = Math.max(0, wbRound3(raw.trackedUsed));
+  const monthlyTotal = Math.max(0, wbRound2(monthlyBase + checkinBonus));
+  const usedTotal = Math.max(0, wbRound2(usedBase + trackedUsed));
+  const remaining = Math.max(0, wbRound2(monthlyTotal - usedTotal));
+  const remainingPercent =
+    monthlyTotal > 0 ? Math.min(100, Math.max(0, wbRound1((remaining / monthlyTotal) * 100))) : 0;
+  return {
+    monthKey: raw.monthKey || getLocalMonthKey(),
+    planLabel,
+    monthlyBase,
+    checkinBonus,
+    monthlyTotal,
+    usedBase,
+    trackedUsed,
+    usedTotal,
+    remaining,
+    remainingPercent,
+    resetTimeIso: getNextMonthResetIso(),
+    calibrated: Boolean(raw.calibrated),
+    updatedAt: raw.updatedAt || new Date().toISOString(),
+  };
+}
+
+function readAndRolloverWorkbuddyQuotaRaw() {
+  const currentMonth = getLocalMonthKey();
+  const defaults = {
+    monthKey: currentMonth,
+    planLabel: 'Pro 会员',
+    monthlyBase: 10000,
+    checkinBonus: 0,
+    usedBase: 0,
+    trackedUsed: 0,
+    calibrated: false,
+    updatedAt: new Date().toISOString(),
+  };
+  let parsed = null;
+  try {
+    if (fs.existsSync(WORKBUDDY_QUOTA_FILE)) {
+      parsed = JSON.parse(fs.readFileSync(WORKBUDDY_QUOTA_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    }
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return defaults;
+  }
+
+  const planLabel =
+    typeof parsed.planLabel === 'string' && parsed.planLabel.trim()
+      ? parsed.planLabel.trim()
+      : defaults.planLabel;
+  const monthlyBase =
+    typeof parsed.monthlyBase === 'number' && Number.isFinite(parsed.monthlyBase) && parsed.monthlyBase >= 0
+      ? wbRound2(parsed.monthlyBase)
+      : defaults.monthlyBase;
+
+  if (parsed.monthKey !== currentMonth) {
+    const rolled = {
+      monthKey: currentMonth,
+      planLabel,
+      monthlyBase,
+      checkinBonus: 0,
+      usedBase: 0,
+      trackedUsed: 0,
+      calibrated: false,
+      updatedAt: new Date().toISOString(),
+    };
+    try {
+      writeWorkbuddyJsonAtomic(WORKBUDDY_QUOTA_FILE, rolled);
+    } catch {}
+    return rolled;
+  }
+
+  return {
+    monthKey: currentMonth,
+    planLabel,
+    monthlyBase,
+    checkinBonus:
+      typeof parsed.checkinBonus === 'number' && Number.isFinite(parsed.checkinBonus) && parsed.checkinBonus >= 0
+        ? wbRound2(parsed.checkinBonus)
+        : 0,
+    usedBase:
+      typeof parsed.usedBase === 'number' && Number.isFinite(parsed.usedBase) && parsed.usedBase >= 0
+        ? wbRound2(parsed.usedBase)
+        : 0,
+    trackedUsed:
+      typeof parsed.trackedUsed === 'number' && Number.isFinite(parsed.trackedUsed) && parsed.trackedUsed >= 0
+        ? wbRound3(parsed.trackedUsed)
+        : 0,
+    calibrated: Boolean(parsed.calibrated),
+    updatedAt: typeof parsed.updatedAt === 'string' && parsed.updatedAt ? parsed.updatedAt : new Date().toISOString(),
+  };
+}
+
+export function getWorkbuddyQuota() {
+  return computeWorkbuddyQuotaView(readAndRolloverWorkbuddyQuotaRaw());
+}
+
+export function updateWorkbuddyQuota(patch) {
+  const p = patch && typeof patch === 'object' ? patch : {};
+  const raw = readAndRolloverWorkbuddyQuotaRaw();
+  const next = { ...raw };
+
+  if (p.resetMonth === true) {
+    next.monthKey = getLocalMonthKey();
+    next.checkinBonus = 0;
+    next.usedBase = 0;
+    next.trackedUsed = 0;
+    next.calibrated = false;
+  }
+
+  if (typeof p.planLabel === 'string' && p.planLabel.trim()) {
+    next.planLabel = p.planLabel.trim().slice(0, 40);
+  }
+  if (p.monthlyBase !== undefined && p.monthlyBase !== null && p.monthlyBase !== '') {
+    const n = Number(p.monthlyBase);
+    if (Number.isFinite(n) && n >= 0) next.monthlyBase = wbRound2(n);
+  }
+  if (p.checkinBonus !== undefined && p.checkinBonus !== null && p.checkinBonus !== '') {
+    const n = Number(p.checkinBonus);
+    if (Number.isFinite(n) && n >= 0) next.checkinBonus = wbRound2(n);
+  }
+  if (p.usedBase !== undefined && p.usedBase !== null && p.usedBase !== '') {
+    const n = Number(p.usedBase);
+    if (Number.isFinite(n) && n >= 0) next.usedBase = wbRound2(n);
+  }
+  if (p.remaining !== undefined && p.remaining !== null && p.remaining !== '') {
+    const rem = Number(p.remaining);
+    if (Number.isFinite(rem) && rem >= 0) {
+      const monthlyTotal = Math.max(0, wbRound2(next.monthlyBase + next.checkinBonus));
+      next.usedBase = Math.max(0, wbRound2(monthlyTotal - rem - next.trackedUsed));
+      next.calibrated = true;
+    }
+  }
+
+  next.updatedAt = new Date().toISOString();
+  writeWorkbuddyJsonAtomic(WORKBUDDY_QUOTA_FILE, next);
+  return computeWorkbuddyQuotaView(next);
+}
+
+export function recordWorkbuddyCreditUsage(creditUsed) {
+  if (typeof creditUsed !== 'number' || !Number.isFinite(creditUsed) || creditUsed < 0) {
+    return getWorkbuddyQuota();
+  }
+  const raw = readAndRolloverWorkbuddyQuotaRaw();
+  const next = {
+    ...raw,
+    trackedUsed: wbRound3((Number(raw.trackedUsed) || 0) + creditUsed),
+    updatedAt: new Date().toISOString(),
+  };
+  writeWorkbuddyJsonAtomic(WORKBUDDY_QUOTA_FILE, next);
+  return computeWorkbuddyQuotaView(next);
+}
+
+let wbCheckinTaskCache = { at: 0, exists: false };
+function checkWorkbuddyScheduledTaskExists(bypassCache = false) {
+  if (process.platform !== 'win32') return false;
+  const now = Date.now();
+  if (!bypassCache && now - wbCheckinTaskCache.at < 30000) {
+    return wbCheckinTaskCache.exists;
+  }
+  let exists = false;
+  try {
+    execFileSync('schtasks.exe', ['/Query', '/TN', WORKBUDDY_CHECKIN_TASK_NAME], {
+      encoding: 'utf8',
+      timeout: 2500,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    exists = true;
+  } catch {
+    exists = false;
+  }
+  wbCheckinTaskCache = { at: now, exists };
+  return exists;
+}
+
+export function getWorkbuddyCheckinStatus({ bypassTaskCache = false } = {}) {
+  const todayDate = getLocalDateKey();
+  const defaults = {
+    lastDate: '',
+    todayClaimed: false,
+    lastStatus: 'never',
+    streakDays: 0,
+    creditsAddedToday: 0,
+    lastRunAt: null,
+    lastMessage: '',
+    history: [],
+  };
+  let parsed = null;
+  try {
+    if (fs.existsSync(WORKBUDDY_CHECKIN_FILE)) {
+      parsed = JSON.parse(fs.readFileSync(WORKBUDDY_CHECKIN_FILE, 'utf8').replace(/^\uFEFF/, ''));
+    }
+  } catch {
+    parsed = null;
+  }
+  const src = parsed && typeof parsed === 'object' ? parsed : {};
+  const lastDate = typeof src.lastDate === 'string' ? src.lastDate.trim() : '';
+  const isToday = lastDate === todayDate;
+  return {
+    lastDate,
+    todayDate,
+    todayClaimed: isToday ? Boolean(src.todayClaimed) : false,
+    lastStatus: typeof src.lastStatus === 'string' && src.lastStatus ? src.lastStatus : defaults.lastStatus,
+    streakDays: Number.isFinite(Number(src.streakDays)) ? Math.max(0, Math.round(Number(src.streakDays))) : 0,
+    creditsAddedToday: isToday && Number.isFinite(Number(src.creditsAddedToday)) ? wbRound2(src.creditsAddedToday) : 0,
+    lastRunAt: typeof src.lastRunAt === 'string' && src.lastRunAt ? src.lastRunAt : null,
+    lastMessage: typeof src.lastMessage === 'string' ? src.lastMessage : '',
+    history: Array.isArray(src.history) ? src.history.slice(0, 14) : [],
+    scheduledTaskInstalled: checkWorkbuddyScheduledTaskExists(bypassTaskCache),
+    scheduledTaskName: WORKBUDDY_CHECKIN_TASK_NAME,
+    scriptExists: fs.existsSync(WORKBUDDY_CHECKIN_SCRIPT),
+  };
+}
+
+export async function runWorkbuddyCheckinNow({ force = false } = {}) {
+  if (!fs.existsSync(WORKBUDDY_CHECKIN_SCRIPT)) {
+    const checkin = getWorkbuddyCheckinStatus({ bypassTaskCache: true });
+    const quota = getWorkbuddyQuota();
+    return {
+      ok: false,
+      exitCode: -1,
+      output: '',
+      error: `未找到自动签到脚本: ${WORKBUDDY_CHECKIN_SCRIPT}`,
+      checkin,
+      quota,
+      state: getExternalProvidersPublic(),
+    };
+  }
+
+  const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WORKBUDDY_CHECKIN_SCRIPT];
+  if (force === true) psArgs.push('-Force');
+
+  const execRes = await new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      psArgs,
+      { encoding: 'utf8', timeout: 60000, windowsHide: true },
+      (err, stdout, stderr) => {
+        const outStr = String(stdout || '').trim();
+        const errStr = String(stderr || '').trim();
+        if (err) {
+          resolve({
+            ok: false,
+            exitCode: typeof err.code === 'number' ? err.code : 1,
+            output: outStr,
+            error: errStr || err.message || '自动签到脚本执行失败',
+          });
+          return;
+        }
+        resolve({
+          ok: true,
+          exitCode: 0,
+          output: outStr,
+          error: errStr,
+        });
+      }
+    );
+  });
+
+  wbCheckinTaskCache = { at: 0, exists: false };
+  const checkin = getWorkbuddyCheckinStatus({ bypassTaskCache: true });
+  const quota = getWorkbuddyQuota();
+  return {
+    ...execRes,
+    checkin,
+    quota,
+    state: getExternalProvidersPublic(),
+  };
+}
+
 // ===== Official WorkBuddy Code CLI Status & Model Switcher (Zero Credential Read) =====
 function discoverWorkbuddyCli() {
   if (process.platform === 'win32') {
@@ -523,6 +891,7 @@ export function getWorkbuddyPublicStatus() {
   return {
     installed: Boolean(bin),
     version: bin ? version : null,
+    cotIsolation: true,
     defaultModel: cfg.defaultModel,
     defaultModelMeta: activeMeta,
     searchModel: cfg.searchModel,
@@ -533,6 +902,8 @@ export function getWorkbuddyPublicStatus() {
     supportedEfforts: WORKBUDDY_EFFORTS,
     lastPing: cfg.lastPing || null,
     telemetry: sess.telemetry,
+    quota: getWorkbuddyQuota(),
+    checkin: getWorkbuddyCheckinStatus(),
     recentSessions: sess.recent,
   };
 }
@@ -549,6 +920,8 @@ export function updateWorkbuddyConfig(patch) {
   }
   next.updatedAt = new Date().toISOString();
   fs.writeFileSync(WORKBUDDY_CONFIG_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  // Ensure monthly quota rollover is refreshed whenever WorkBuddy settings/models are updated
+  getWorkbuddyQuota();
   return getExternalProvidersPublic();
 }
 
@@ -595,7 +968,7 @@ export async function pingWorkbuddyLive() {
           }
         }
         const obj = [...arr].reverse().find((x) => x?.type === 'result') || arr[arr.length - 1];
-        text = String(obj?.result || '').trim();
+        text = stripReasoningText(String(obj?.result || ''));
         if (!text && obj?.duration_api_ms === 0) {
           throw new Error('AUTH_REQUIRED');
         }
@@ -605,6 +978,9 @@ export async function pingWorkbuddyLive() {
         }
       }
       if (!lastPing) {
+        if (typeof creditUsed === 'number' && Number.isFinite(creditUsed) && creditUsed > 0) {
+          recordWorkbuddyCreditUsage(creditUsed);
+        }
         lastPing = { ok: true, needsLogin: false, latencyMs, creditUsed, pingModel: 'deepseek-v4.1-flash', checkedAt: new Date().toISOString(), replyPreview: text.slice(0, 40) || 'OK', error: '' };
       }
     }
@@ -809,13 +1185,25 @@ export async function invokeExternalModel({ providerId, model, prompt, system, m
     if (!r.ok) {
       throw new Error(`${rec.name} 调用失败 (HTTP ${r.status}): ${redactKey(r.json?.error?.message || r.text, rec._apiKey)}`);
     }
-    const text = (r.json?.content || []).map((c) => c.text || '').join('\n').trim();
+    // Ignore thinking / redacted_thinking / reasoning blocks completely to prevent CoT contamination
+    const rawAnthropicText = (Array.isArray(r.json?.content) ? r.json.content : [])
+      .filter((c) => {
+        if (!c || typeof c !== 'object') return false;
+        const t = String(c.type || '').toLowerCase();
+        if (t === 'thinking' || t === 'redacted_thinking' || t === 'reasoning' || t === 'thought') return false;
+        return t === 'text' || t === 'output_text' || (!t && typeof c.text === 'string');
+      })
+      .map((c) => c.text || '')
+      .join('\n')
+      .trim();
+    const text = stripReasoningText(rawAnthropicText);
     return {
       providerId: rec.id,
       providerName: rec.name,
       model: targetModel,
       latencyMs: r.latencyMs,
       usage: r.json?.usage || null,
+      cotSanitized: true,
       text,
     };
   }
@@ -848,13 +1236,30 @@ export async function invokeExternalModel({ providerId, model, prompt, system, m
   if (!r.ok) {
     throw new Error(`${rec.name} 调用失败 (HTTP ${r.status}): ${redactKey(r.json?.error?.message || r.text, rec._apiKey)}`);
   }
-  const text = String(r.json?.choices?.[0]?.message?.content || '').trim();
+  // Explicitly ignore message.reasoning_content / message.reasoning / thinking parts to prevent CoT contamination
+  const msgContent = r.json?.choices?.[0]?.message?.content;
+  let rawOpenAiText = '';
+  if (typeof msgContent === 'string') {
+    rawOpenAiText = msgContent;
+  } else if (Array.isArray(msgContent)) {
+    rawOpenAiText = msgContent
+      .filter((part) => {
+        if (!part || typeof part !== 'object') return false;
+        const t = String(part.type || '').toLowerCase();
+        if (t === 'thinking' || t === 'reasoning' || t === 'thought') return false;
+        return t === 'text' || t === 'output_text' || (!t && typeof part.text === 'string');
+      })
+      .map((part) => part.text || '')
+      .join('\n');
+  }
+  const text = stripReasoningText(rawOpenAiText);
   return {
     providerId: rec.id,
     providerName: rec.name,
     model: targetModel,
     latencyMs: r.latencyMs,
     usage: r.json?.usage || null,
+    cotSanitized: true,
     text,
   };
 }

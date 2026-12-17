@@ -41,11 +41,14 @@
       <div id="todo-container"></div>
     </section>
 
-    <!-- 2. 子对话 / 模型与额度 / 派活演变 三标签页 -->
+    <!-- 2. 子对话 / 平行对话 / 模型与额度 / 派活演变 标签页 -->
     <section class="panel-section grow-section">
       <div class="sub-tabs">
         <button type="button" class="sub-tab active" data-tab="agents">
           子对话窗口 <span id="agents-count" class="count-pill">0</span>
+        </button>
+        <button type="button" class="sub-tab" data-tab="chat">
+          💬 平行对话 <span id="chat-count" class="count-pill">1</span>
         </button>
         <button type="button" class="sub-tab" data-tab="models">
           模型与额度 <span class="sub-tab-en">(Models &amp; Usage)</span>
@@ -56,6 +59,7 @@
       </div>
 
       <div id="view-agents" class="tab-view active"></div>
+      <div id="view-chat" class="tab-view"></div>
       <div id="view-models" class="tab-view"></div>
       <div id="view-feed" class="tab-view"></div>
       <div id="view-providers" class="tab-view"></div>
