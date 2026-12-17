@@ -1904,6 +1904,7 @@ container holding the app. Specify either width or maxWidth, and either height o
                   '<button type="button" class="nav-btn' + (activeView === 'chat' ? ' active' : '') + '" data-nav-view="chat">' + SVG_CHAT + '<span>平行对话</span>' + (pcSessions.length > 0 ? '<span class="nav-count">' + pcSessions.length + '</span>' : '') + '</button>' +
                   '<button type="button" class="nav-btn' + (activeView === 'providers' ? ' active' : '') + '" data-nav-view="providers">' + SVG_PLUG + '<span>官网 API</span>' + (extState.configuredCount > 0 ? '<span class="nav-count">' + extState.configuredCount + '</span>' : '') + '</button>' +
                 '</nav>' +
+                '<button type="button" class="btn-accent" id="btn-launch-workbench" style="padding:5px 11px;font-size:12px;"' + (busy ? ' disabled' : '') + ' title="在桌面 Chrome 打开 DSH 风格独立多窗口工作台（支持语音输入、Git Worktree 沙箱、流式 Diff）">独立工作台 ↗</button>' +
                 '<button type="button" class="btn" id="btn-refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? '同步中…' : '刷新') + '</button>' +
               '</div>' +
             '</header>'
@@ -1920,6 +1921,11 @@ container holding the app. Specify either width or maxWidth, and either height o
               openRoleMenu = null;
               render();
             });
+          });
+          document.getElementById('btn-launch-workbench')?.addEventListener('click', async () => {
+            showToast('正在启动 Parallel Workbench 独立窗口…');
+            const res = await callTool('workbench_launch', { appMode: true });
+            if (res && !res.isError) showToast('Parallel Workbench 已在 Chrome 打开');
           });
           document.getElementById('btn-refresh')?.addEventListener('click', async () => {
             await callTool('usage_get_snapshot', { refresh: true });

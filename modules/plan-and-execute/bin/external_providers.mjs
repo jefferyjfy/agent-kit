@@ -1263,3 +1263,202 @@ export async function invokeExternalModel({ providerId, model, prompt, system, m
     text,
   };
 }
+
+/**
+ * Native SSE streaming invocation for official external API providers (OpenAI & Anthropic).
+ * Keeps API keys strictly inside the vault module; streams text_delta & thinking_delta
+ * callbacks while returning clean CoT-stripped final text for safe cross-model handoff.
+ */
+export async function streamExternalModel({
+  providerId,
+  model,
+  system,
+  messages,
+  maxTokens = 4096,
+  temperature = 0.3,
+  onDelta,
+  signal,
+}) {
+  const store = readVaultStore();
+  const all = getAllInternalProviders(store);
+  const targetId = String(providerId || store.webTaskProviderId || '').trim().toLowerCase();
+  const rec = targetId ? all.find((p) => p.id === targetId) : all.find((p) => p.hasKey && p.enabled);
+  if (!rec) throw new Error(`未找到厂商: ${targetId || '(未指定)'}`);
+  if (!rec._apiKey) throw new Error(`厂商 "${rec.name}" 尚未配置 API Key。`);
+  const targetModel = String(model || rec.defaultModel || rec.models?.[0] || '').trim();
+  if (!targetModel) throw new Error(`厂商 "${rec.name}" 尚未配置默认模型 ID。`);
+
+  const startedAt = Date.now();
+  const safeMessages = Array.isArray(messages) && messages.length > 0
+    ? messages.map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: String(m.content || ''),
+      }))
+    : [{ role: 'user', content: '' }];
+
+  const emit = (ev) => {
+    try {
+      if (typeof onDelta === 'function') onDelta(ev);
+    } catch {
+      // ignore consumer errors
+    }
+  };
+
+  let rawText = '';
+  let rawThinking = '';
+  let usage = null;
+
+  if (rec.protocol === 'anthropic') {
+    const url = `${rec.baseUrl}/messages`;
+    const body = {
+      model: targetModel,
+      max_tokens: Number(maxTokens) || 4096,
+      stream: true,
+      messages: safeMessages,
+    };
+    if (system) body.system = String(system);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': rec._apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`${rec.name} 调用失败 (HTTP ${res.status}): ${redactKey(errTxt, rec._apiKey)}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const ev = JSON.parse(payload);
+          if (ev.type === 'content_block_delta') {
+            if (ev.delta?.type === 'text_delta' && ev.delta.text) {
+              rawText += ev.delta.text;
+              emit({ type: 'text_delta', delta: ev.delta.text });
+            } else if (ev.delta?.type === 'thinking_delta' && ev.delta.thinking) {
+              rawThinking += ev.delta.thinking;
+              emit({ type: 'thinking_delta', delta: ev.delta.thinking });
+            }
+          } else if (ev.type === 'message_delta' && ev.usage) {
+            usage = { ...(usage || {}), ...ev.usage };
+          } else if (ev.type === 'message_start' && ev.message?.usage) {
+            usage = { ...(usage || {}), ...ev.message.usage };
+          }
+        } catch {
+          // ignore malformed SSE chunk
+        }
+      }
+    }
+  } else {
+    const url = rec.baseUrl.endsWith('/v1') || rec.baseUrl.includes('/v4')
+      ? `${rec.baseUrl}/chat/completions`
+      : `${rec.baseUrl}/v1/chat/completions`;
+    const apiMessages = [];
+    if (system) apiMessages.push({ role: 'system', content: String(system) });
+    apiMessages.push(...safeMessages);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${rec._apiKey}`,
+      },
+      body: JSON.stringify({
+        model: targetModel,
+        messages: apiMessages,
+        max_tokens: Number(maxTokens) || 4096,
+        temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.3,
+        stream: true,
+        stream_options: { include_usage: true },
+      }),
+      signal,
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`${rec.name} 调用失败 (HTTP ${res.status}): ${redactKey(errTxt, rec._apiKey)}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buf = '';
+    let inThinkTag = false;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const ev = JSON.parse(payload);
+          if (ev.usage) usage = ev.usage;
+          const delta = ev.choices?.[0]?.delta;
+          if (!delta) continue;
+          const rc = delta.reasoning_content || delta.reasoning || '';
+          if (rc) {
+            rawThinking += rc;
+            emit({ type: 'thinking_delta', delta: rc });
+          }
+          if (typeof delta.content === 'string' && delta.content) {
+            let chunk = delta.content;
+            if (chunk.includes('<think>')) {
+              inThinkTag = true;
+              chunk = chunk.replace(/<think>/g, '');
+            }
+            if (inThinkTag) {
+              if (chunk.includes('</think>')) {
+                const [th, rest] = chunk.split('</think>');
+                if (th) {
+                  rawThinking += th;
+                  emit({ type: 'thinking_delta', delta: th });
+                }
+                inThinkTag = false;
+                if (rest) {
+                  rawText += rest;
+                  emit({ type: 'text_delta', delta: rest });
+                }
+              } else {
+                rawThinking += chunk;
+                emit({ type: 'thinking_delta', delta: chunk });
+              }
+            } else {
+              rawText += chunk;
+              emit({ type: 'text_delta', delta: chunk });
+            }
+          }
+        } catch {
+          // ignore malformed chunk
+        }
+      }
+    }
+  }
+
+  return {
+    providerId: rec.id,
+    providerName: rec.name,
+    model: targetModel,
+    latencyMs: Date.now() - startedAt,
+    usage,
+    cotSanitized: true,
+    thinking: rawThinking.trim(),
+    text: stripReasoningText(rawText),
+  };
+}

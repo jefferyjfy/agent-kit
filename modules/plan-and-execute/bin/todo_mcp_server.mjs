@@ -1124,6 +1124,20 @@ const USAGE_TOOLS = [
     _meta: APP_ONLY_META,
   },
   {
+    name: 'workbench_launch',
+    title: 'Launch Parallel Workbench standalone window (app-only)',
+    description: 'App-only: start or reuse the loopback Parallel Workbench server (127.0.0.1:3095) and open it in desktop Google Chrome with multi-window, voice input, and Git Worktree sandbox support.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        appMode: { type: 'boolean' },
+        sessionId: { type: 'string' },
+        restart: { type: 'boolean' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
     name: 'external_model_ask',
     title: 'Call configured external official API provider',
     description:
@@ -1549,6 +1563,29 @@ async function handleUsageTool(name, args) {
       return toolResult(`平行对话回复已生成 (${sent.message?.modelLabel || ''})`, {
         ...snap,
         lastAction: { type: 'parallel_chat_send', ok: true, message: sent.message },
+      });
+    }
+
+    if (name === 'workbench_launch') {
+      const launcherScript = path.join(PLUGIN_ROOT, 'workbench', 'launch_workbench.ps1');
+      if (!fs.existsSync(launcherScript)) {
+        return toolResult('Parallel Workbench 启动脚本不存在。', null, true);
+      }
+      const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', launcherScript];
+      if (a.appMode !== false) psArgs.push('-AppMode');
+      if (a.restart === true) psArgs.push('-Restart');
+      if (typeof a.sessionId === 'string' && a.sessionId.trim()) {
+        psArgs.push('-SessionId', a.sessionId.trim());
+      }
+      const out = execFileSync('powershell.exe', psArgs, {
+        encoding: 'utf8',
+        timeout: 25000,
+        windowsHide: true,
+      });
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`Parallel Workbench 独立多窗口工作台已在 Chrome 打开。`, {
+        ...snap,
+        lastAction: { type: 'workbench_launch', ok: true, output: String(out || '').trim().slice(0, 400) },
       });
     }
 
