@@ -189,9 +189,10 @@ export function repairDshWebProfile() {
   }
 
   // Install/sync native DSH companion plugins (`dsh-antigravity-bridge`, `dsh-model-skill-router`,
-  // plus preserve/link user-installed `dsh-infinite-gen-n` in ~/.dsh/plugins/)
+  // `dsh-voice-input`, plus preserve/link user-installed `dsh-infinite-gen-n` in ~/.dsh/plugins/)
   let uiPluginInstalled = false;
   let modelRouterInstalled = false;
+  let voicePluginInstalled = false;
   let infiniteGenNLinked = false;
 
   const ensureLinkedBundle = (pluginName, srcDirOrNull) => {
@@ -252,6 +253,15 @@ export function repairDshWebProfile() {
     modelRouterInstalled = false;
   }
 
+  try {
+    voicePluginInstalled = ensureLinkedBundle(
+      'dsh-voice-input',
+      path.join(DSH_COLLAB_ROOT, 'dsh-plugin', 'dsh-voice-input')
+    );
+  } catch {
+    voicePluginInstalled = false;
+  }
+
   if (changed) {
     writeTextAtomic(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
   }
@@ -260,6 +270,7 @@ export function repairDshWebProfile() {
     patchReload: pkg.dsh.profile.patchReload,
     uiPluginInstalled,
     modelRouterInstalled,
+    voicePluginInstalled,
     infiniteGenNLinked,
     path: pkgPath,
   };

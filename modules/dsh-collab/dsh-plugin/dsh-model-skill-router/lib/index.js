@@ -79,7 +79,7 @@ function defaultProfilesRegistry() {
         enabled: true,
         priority: 10,
         providerPattern: '*',
-        modelPattern: 'deepseek-v4-flash*,deepseek-v4.1-flash*,*1214*,deepseek-chat',
+        modelPattern: 'deepseek-flash,deepseek-v4-flash*,deepseek-v4.1-flash*,*deepseek-v4.1-flash*,*1214*,deepseek-chat',
         forceInfiniteGenN: true,
         boundSkills: ['genn-exec'],
         maxTokensFloor: 32768,

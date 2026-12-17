@@ -125,6 +125,9 @@ try {
     $argList = @()
     foreach ($a in $syncInfo.launcher.prefixArgs) { $argList += ('"{0}"' -f $a) }
     $argList += @('web', '--port', "$Port", '--no-open')
+    if (Test-Path -LiteralPath $sharedPatch) {
+      $argList += @('--patch', ('"{0}"' -f $sharedPatch))
+    }
 
     $isCmd = $syncInfo.launcher.command -match '\.cmd$'
     if ($isCmd) {
