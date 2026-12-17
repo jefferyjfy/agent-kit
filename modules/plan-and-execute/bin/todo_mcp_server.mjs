@@ -30,6 +30,7 @@ const MODELS_USAGE_HTML = process.env.MODELS_USAGE_APP_HTML
   : path.join(PLUGIN_ROOT, 'ui', 'models_usage.html');
 const AGGREGATOR_PATH = path.join(__dirname, 'usage_aggregator.mjs');
 const EXTERNAL_PROVIDERS_PATH = path.join(__dirname, 'external_providers.mjs');
+const PARALLEL_CHAT_PATH = path.join(__dirname, 'parallel_chat.mjs');
 const SNAPSHOT_CACHE_TTL_MS = 4000;
 
 const STATE_DIR = process.env.TODO_STATE_DIR
@@ -1058,6 +1059,71 @@ const USAGE_TOOLS = [
     _meta: APP_ONLY_META,
   },
   {
+    name: 'parallel_chat_get_state',
+    title: 'Get isolated Parallel Chat sessions & catalog (app-only)',
+    description: 'App-only: read isolated multi-model parallel chat sessions and model catalog for Models & Usage.',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'parallel_chat_new',
+    title: 'Create isolated Parallel Chat session (app-only)',
+    description: 'App-only: create a new isolated parallel chat session.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        modelRef: { type: 'string' },
+        effort: { type: 'string' },
+        mode: { type: 'string' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'parallel_chat_delete',
+    title: 'Delete isolated Parallel Chat session (app-only)',
+    description: 'App-only: delete a parallel chat session by sessionId.',
+    inputSchema: {
+      type: 'object',
+      properties: { sessionId: { type: 'string' } },
+      required: ['sessionId'],
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'parallel_chat_model',
+    title: 'Switch Parallel Chat session model/effort/mode (app-only)',
+    description: 'App-only: switch modelRef, effort, or mode mid-conversation in an isolated parallel chat session.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sessionId: { type: 'string' },
+        modelRef: { type: 'string' },
+        effort: { type: 'string' },
+        mode: { type: 'string' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'parallel_chat_send',
+    title: 'Send message in isolated Parallel Chat (app-only)',
+    description: 'App-only: send a message to WorkBuddy / Official External API / Codex Plus inside the isolated parallel chat workspace.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sessionId: { type: 'string' },
+        prompt: { type: 'string' },
+        modelRef: { type: 'string' },
+        effort: { type: 'string' },
+        mode: { type: 'string' },
+      },
+      required: ['prompt'],
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
     name: 'external_model_ask',
     title: 'Call configured external official API provider',
     description:
@@ -1112,14 +1178,34 @@ function loadExternalProviders() {
   return externalProvidersPromise;
 }
 
+let parallelChatPromise = null;
+function loadParallelChat() {
+  if (!parallelChatPromise) {
+    parallelChatPromise = import(pathToFileURL(PARALLEL_CHAT_PATH).href).catch((err) => {
+      parallelChatPromise = null;
+      throw err;
+    });
+  }
+  return parallelChatPromise;
+}
+
 let snapshotCache = { at: 0, snapshot: null };
 
 async function getUsageSnapshot({ refresh = false } = {}) {
   const now = Date.now();
   const extMod = await loadExternalProviders().catch(() => null);
   const externalProviders = extMod ? extMod.getExternalProvidersPublic() : null;
+  const pcMod = await loadParallelChat().catch(() => null);
+  let parallelChat = null;
+  if (pcMod) {
+    try {
+      parallelChat = await Promise.resolve(pcMod.getChatState());
+    } catch {
+      parallelChat = null;
+    }
+  }
   if (!refresh && snapshotCache.snapshot && now - snapshotCache.at < SNAPSHOT_CACHE_TTL_MS) {
-    return { ...snapshotCache.snapshot, externalProviders };
+    return { ...snapshotCache.snapshot, externalProviders, parallelChat };
   }
   const agg = await loadAggregator();
   const snapshot = await agg.collectUsageSnapshot({
@@ -1127,7 +1213,7 @@ async function getUsageSnapshot({ refresh = false } = {}) {
     persist: true,
   });
   snapshotCache = { at: Date.now(), snapshot };
-  return { ...snapshot, externalProviders };
+  return { ...snapshot, externalProviders, parallelChat };
 }
 
 function fmtCountdown(iso) {
@@ -1199,9 +1285,10 @@ function formatUsageSummary(snap, focus = 'all') {
   if (wb) {
     const wbModel = wb.defaultModelMeta ? `${wb.defaultModelMeta.label} (${wb.defaultModelMeta.creditRate})` : wb.defaultModel || 'deepseek-v4-pro';
     const wbQ = wb.quota;
-    const wbQuotaStr = wbQ
-      ? ` · 剩余 ${wbQ.remaining} / 本月总额 ${wbQ.monthlyTotal} · 已用 ${wbQ.usedTotal}`
-      : '';
+    const wbQuotaStr =
+      wbQ?.calibrated && wbQ.monthlyTotal !== null
+        ? ` · 剩余 ${wbQ.remaining} / 本月总额 ${wbQ.monthlyTotal} · 已用 ${wbQ.usedTotal}`
+        : ` · 未校准（待填入真实月度总额，本机已耗 ${wbQ?.trackedUsed ?? 0} 积分）`;
     const wbCotStr = wb.cotIsolation !== false ? ' · CoT隔离=ON' : '';
     const wbCred = wb.telemetry && wb.telemetry.totalCalls > 0 ? ` · 本机桥接已耗 ${wb.telemetry.totalCreditsUsed} 积分 (${wb.telemetry.totalCalls} 次)` : '';
     lines.push(
@@ -1418,6 +1505,51 @@ async function handleUsageTool(name, args) {
         },
         false
       );
+    }
+
+    if (name === 'parallel_chat_get_state') {
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult('平行对话状态已加载', { ...snap, lastAction: { type: 'parallel_chat_get_state', ok: true } });
+    }
+
+    if (name === 'parallel_chat_new') {
+      const pc = await loadParallelChat();
+      const created = pc.createChatSession(a || {});
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`已创建平行对话会话: ${created.session?.title || created.session?.id}`, {
+        ...snap,
+        lastAction: { type: 'parallel_chat_new', ok: true, sessionId: created.session?.id },
+      });
+    }
+
+    if (name === 'parallel_chat_delete') {
+      const pc = await loadParallelChat();
+      pc.deleteChatSession(a.sessionId);
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult('已删除平行对话会话', {
+        ...snap,
+        lastAction: { type: 'parallel_chat_delete', ok: true },
+      });
+    }
+
+    if (name === 'parallel_chat_model') {
+      const pc = await loadParallelChat();
+      const updated = pc.updateChatSessionModel(a || {});
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`平行对话模型已切换为 ${updated.session?.modelRef || ''}`, {
+        ...snap,
+        lastAction: { type: 'parallel_chat_model', ok: true, modelRef: updated.session?.modelRef },
+      });
+    }
+
+    if (name === 'parallel_chat_send') {
+      const pc = await loadParallelChat();
+      const sent = await pc.sendChatMessage(a || {});
+      const snap = await getUsageSnapshot({ refresh: false });
+      return toolResult(`平行对话回复已生成 (${sent.message?.modelLabel || ''})`, {
+        ...snap,
+        lastAction: { type: 'parallel_chat_send', ok: true, message: sent.message },
+      });
     }
 
     if (name === 'external_model_ask') {

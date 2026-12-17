@@ -20,7 +20,7 @@ param(
     [string]$MainConversationId = "",
     [ValidateSet("auto", "gemini", "claude")]
     [string]$Engine = "auto",
-    [ValidateSet("general", "recon", "build", "review", "verify", "writing")]
+    [ValidateSet("general", "recon", "build", "review", "verify", "writing", "web_search")]
     [string]$TaskType = "general",
     [string]$Model = "",
     [ValidateSet("isolated")]
@@ -34,6 +34,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}
 $addr = $env:ANTIGRAVITY_LS_ADDRESS
 $csrf = $env:ANTIGRAVITY_CSRF_TOKEN
 $mainConv = if ($MainConversationId) { $MainConversationId } else { $env:ANTIGRAVITY_CONVERSATION_ID }
@@ -144,6 +145,7 @@ function Load-OrchestraRoles {
         primary               = "gemini-4-neon-high"
         escalation            = "claude-opus-5-5-high"
         executor              = "codex-plus"
+        webSearch             = "workbuddy:deepseek-v4.1-flash-low"
         autoEscalate          = $true
         escalateFailThreshold = 2
         escalateFileThreshold = 5
@@ -152,7 +154,7 @@ function Load-OrchestraRoles {
         try {
             $parsed = [System.IO.File]::ReadAllText($rolesFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
             if ($parsed) {
-                foreach ($k in @("light", "primary", "escalation", "executor")) {
+                foreach ($k in @("light", "primary", "escalation", "executor", "webSearch")) {
                     if ($parsed.$k) { $defaults[$k] = [string]$parsed.$k }
                 }
                 if ($null -ne $parsed.autoEscalate) { $defaults["autoEscalate"] = [bool]$parsed.autoEscalate }
@@ -165,14 +167,25 @@ function Load-OrchestraRoles {
 }
 
 function Lookup-ModelAlias([string]$slugOrAlias) {
-    $key = ([string]$slugOrAlias).Trim().ToLower()
+    $raw = ([string]$slugOrAlias).Trim()
+    $key = $raw.ToLower()
+    if ($key.StartsWith("workbuddy:")) {
+        $wbRest = $raw.Substring(10)
+        return @{ slug = $raw; engine = "workbuddy"; badge = "WorkBuddy ($wbRest)"; dispatchVia = "workbuddy_mcp" }
+    }
+    if ($key -eq "codex-plus") {
+        return @{ slug = "codex-plus"; engine = "codex"; badge = "Codex Plus"; dispatchVia = "codex_mcp" }
+    }
+    if ($key -eq "disabled") {
+        return @{ slug = "disabled"; engine = "disabled"; badge = "Disabled"; dispatchVia = "none" }
+    }
     if ($MODEL_ALIASES.ContainsKey($key)) {
         $base = $MODEL_ALIASES[$key]
-        return @{ slug = $base.slug; engine = $base.engine; badge = $base.badge }
+        return @{ slug = $base.slug; engine = $base.engine; badge = $base.badge; dispatchVia = "antigravity_sidebar" }
     }
     $inferredEngine = if ($key -imatch "claude|M40[0-5]") { "claude" } else { "gemini" }
-    $inferredBadge  = if ($inferredEngine -eq "claude") { "Claude 5.5 ($slugOrAlias)" } else { "Gemini ($slugOrAlias)" }
-    return @{ slug = $slugOrAlias.Trim(); engine = $inferredEngine; badge = $inferredBadge }
+    $inferredBadge  = if ($inferredEngine -eq "claude") { "Claude 5.5 ($raw)" } else { "Gemini ($raw)" }
+    return @{ slug = $raw; engine = $inferredEngine; badge = $inferredBadge; dispatchVia = "antigravity_sidebar" }
 }
 
 function Resolve-EngineAndModel([string]$reqEngine, [string]$reqModel, [string]$reqTaskType, [int]$reqRetries = 0, [int]$reqFiles = 0) {
@@ -212,6 +225,13 @@ function Resolve-EngineAndModel([string]$reqEngine, [string]$reqModel, [string]$
     $autoEsc = [bool]$roles["autoEscalate"]
     $failThr = [int]$roles["escalateFailThreshold"]
     $fileThr = [int]$roles["escalateFileThreshold"]
+
+    # Hard Rule 0: Web Search / Online Lookup -> webSearch slot (default WorkBuddy deepseek-v4.1-flash-low)
+    if ($reqTaskType -eq "web_search") {
+        $wsPick = Lookup-ModelAlias ([string]$roles["webSearch"])
+        $wsPick["rule"] = "webSearch($([string]$roles['webSearch']))"
+        return $wsPick
+    }
 
     # Hard Rule 1: Retry/Scope Escalation -> Escalation Tier (default Claude Opus 5.5)
     if ($autoEsc -and ($reqRetries -ge $failThr -or $reqFiles -ge $fileThr)) {
@@ -432,6 +452,10 @@ function Invoke-SpawnWorker(
     $targetEngine = [string]$resolved.engine
     $targetBadge  = [string]$resolved.badge
     $targetRule   = [string]$resolved.rule
+
+    if ($targetEngine -notin @("gemini", "claude")) {
+        throw "Role '$reqTaskType' is routed to external engine '$targetEngine' ($targetSlug) via $($resolved.dispatchVia). Dispatch via workbuddy-bridge (workbuddy_ask/workbuddy_search) or codex-collab-bridge (codex_ask), or pass -Engine gemini|claude to force an Antigravity sidebar sub-agent."
+    }
 
     $mainShort = if ($mainConv -and $mainConv.Length -ge 8) { $mainConv.Substring(0, 8) } else { "main" }
     $mainTitle = "Main-$mainShort"
@@ -662,6 +686,7 @@ elseif ($Action -eq "route-check") {
     Write-Output ("ENGINE=" + $r.engine)
     Write-Output ("MODEL_SLUG=" + $r.slug)
     Write-Output ("MODEL_BADGE=" + $r.badge)
+    Write-Output ("DISPATCH_VIA=" + $(if ($r.dispatchVia) { $r.dispatchVia } else { "antigravity_sidebar" }))
     Write-Output ("ROUTE_RULE=" + $r.rule)
 }
 elseif ($Action -eq "pool") {

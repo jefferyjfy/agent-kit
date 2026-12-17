@@ -9,23 +9,36 @@
 
     :root {
       color-scheme: dark;
-      --bg-page: var(--color-background-primary, #0d0d0f);
-      --bg-card: var(--color-background-secondary, #131317);
-      --bg-hover: var(--color-background-tertiary, #1b1b20);
-      --bg-chip: #1c1c22;
-      --bg-menu: #18181e;
-      --border: var(--color-border-primary, #212125);
-      --border-strong: var(--color-border-secondary, #2e2e35);
-      --text-1: var(--color-text-primary, #ececf1);
-      --text-2: var(--color-text-secondary, #9898a2);
-      --text-3: var(--color-text-tertiary, #6e6e78);
+      --bg-page: var(--color-background-primary, #09090b);
+      --bg-card: var(--color-background-secondary, #101115);
+      --bg-hover: var(--color-background-tertiary, #17181f);
+      --bg-chip: #16171d;
+      --bg-menu: #14151b;
+      --border: var(--color-border-primary, #20222a);
+      --border-strong: var(--color-border-secondary, #2e313d);
+      --text-1: var(--color-text-primary, #f4f5f7);
+      --text-2: var(--color-text-secondary, #9ba0ad);
+      --text-3: var(--color-text-tertiary, #686d7a);
+      --accent-primary: #5e6ad2;
       --accent-gemini: #60a5fa;
       --accent-claude: #e28759;
       --accent-codex: #34d399;
-      --accent-wb: #06b6d4;
+      --accent-wb: #22d3ee;
       --accent-warn: #eab308;
       --accent-danger: #f87171;
-      --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --font: var(--font-sans, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    ::selection { background: rgba(94, 106, 210, 0.35); color: #ffffff; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.22); }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid rgba(94, 106, 210, 0.7);
+      outline-offset: 1px;
     }
 
     html[data-theme="light"] {
@@ -59,12 +72,217 @@
     }
 
     .page {
-      max-width: 720px;
+      max-width: 760px;
       margin: 0 auto;
-      padding: 18px 18px 34px;
+      padding: 20px 20px 36px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 18px;
+    }
+
+    /* Primary Segmented Navigation (Linear Craft) */
+    .nav-seg {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      gap: 2px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    }
+    .nav-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s var(--ease-out), color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
+    }
+    .nav-btn:hover { color: var(--text-1); background: rgba(255, 255, 255, 0.035); }
+    .nav-btn.active {
+      background: #1c1e26;
+      color: var(--text-1);
+      border-color: var(--border-strong);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    .nav-count {
+      font-size: 10.5px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-2);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Built-In Parallel Chat Workspace */
+    .chat-shell {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .chat-bar {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+    }
+    .chat-bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .chat-select {
+      background: var(--bg-page);
+      color: var(--text-1);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      min-width: 190px;
+      flex: 1;
+      outline: none;
+    }
+    .chat-select:focus { border-color: var(--accent-primary); }
+    .chat-stream {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      min-height: 300px;
+      max-height: 460px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    }
+    .chat-empty {
+      margin: auto;
+      text-align: center;
+      max-width: 440px;
+      padding: 28px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-2);
+    }
+    .chat-empty-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .chat-msg {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-width: 92%;
+    }
+    .chat-msg.role-user { align-self: flex-end; align-items: flex-end; }
+    .chat-msg.role-assistant { align-self: flex-start; align-items: flex-start; width: 100%; }
+    .chat-msg-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-3);
+      flex-wrap: wrap;
+    }
+    .chat-bubble {
+      padding: 10px 13px;
+      border-radius: 11px;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-1);
+      word-break: break-word;
+    }
+    .role-user .chat-bubble {
+      background: #1b1e2e;
+      border: 1px solid rgba(94, 106, 210, 0.35);
+      white-space: pre-wrap;
+    }
+    .role-assistant .chat-bubble {
+      background: #14151c;
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+    .chat-bubble pre {
+      margin: 8px 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #090a0e;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .chat-bubble code {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .chat-bubble pre code { padding: 0; background: transparent; }
+    .chat-think {
+      margin-bottom: 7px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+    .chat-think summary { cursor: pointer; color: var(--text-2); font-weight: 500; }
+    .chat-think-body { margin-top: 6px; white-space: pre-wrap; max-height: 160px; overflow-y: auto; }
+    .chat-composer {
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s var(--ease-out);
+    }
+    .chat-composer:focus-within { border-color: var(--accent-primary); }
+    .chat-textarea {
+      width: 100%;
+      min-height: 54px;
+      max-height: 180px;
+      resize: vertical;
+      border: none;
+      background: transparent;
+      color: var(--text-1);
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.5;
+      outline: none;
+    }
+    .chat-textarea::placeholder { color: var(--text-3); }
+    .chat-composer-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
 
     /* Compact 3-Pool Quota Rows */
@@ -229,6 +447,7 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 1px 2px rgba(0, 0, 0, 0.32);
     }
     .card.card-dropdowns {
       overflow: visible;
@@ -1396,13 +1615,19 @@ container holding the app. Specify either width or maxWidth, and either height o
       let canUpdateContext = false;
       let toastTimer = null;
 
-      // Multi-subpage state for quiet corner WorkBuddy + External Official API Pool
-      let activeView = 'main'; // 'main' | 'providers'
-      let activeSubpage = 'workbuddy'; // 'workbuddy' | 'catalog' | 'telemetry' | 'vault'
+      // Multi-view state: 'main' (Overview & Routing) | 'chat' (Built-in Parallel Chat) | 'providers' (Corner Official API Pool)
+      let activeView = 'main';
+      let activeSubpage = 'catalog';
       let selectedProviderId = 'deepseek';
       let providerSearch = '';
       let creatingCustom = false;
       let showRawKeyInput = false;
+
+      // Built-in Parallel Chat state (persisted across re-renders)
+      let chatActiveSessionId = '';
+      let chatDraft = '';
+      let chatShowAllWb = false;
+      let chatSending = false;
 
       document.addEventListener('click', (e) => {
         if (openRoleMenu && !e.target.closest('.role-dd')) {
@@ -1468,7 +1693,32 @@ container holding the app. Specify either width or maxWidth, and either height o
       const SVG_GEMINI = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2C12.8 7.5 16.5 11.2 22 12C16.5 12.8 12.8 16.5 12 22C11.2 16.5 7.5 12.8 2 12C7.5 11.2 11.2 7.5 12 2Z" fill="#60a5fa"/></svg>';
       const SVG_CLAUDE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 2.5v19M2.5 12h19M5.2 5.2l13.6 13.6M18.8 5.2L5.2 18.8" stroke="#e28759" stroke-width="1.9" stroke-linecap="round"/></svg>';
       const SVG_CODEX = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><circle cx="12" cy="12" r="7.5" stroke="#34d399" stroke-width="1.8"/><circle cx="12" cy="12" r="2.6" fill="#34d399"/></svg>';
-      const SVG_WORKBUDDY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 3L20.5 7.8V16.2L12 21L3.5 16.2V7.8L12 3Z" stroke="#06b6d4" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 12L11 14.5L15.8 9.6" stroke="#22d3ee" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      const SVG_WORKBUDDY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none"><path d="M12 3L20.5 7.8V16.2L12 21L3.5 16.2V7.8L12 3Z" stroke="#22d3ee" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 12L11 14.5L15.8 9.6" stroke="#22d3ee" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      const SVG_GRID = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none"><rect x="2" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4"/></svg>';
+      const SVG_CHAT = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none"><path d="M3 3.5h10a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 12H6.5L3 14.5V12H3a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 3 3.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+      const SVG_PLUG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none"><path d="M6 2.5v3M10 2.5v3M4 5.5h8v2a4 4 0 0 1-8 0v-2ZM8 11.5v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      const SVG_SHIELD = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none"><path d="M8 1.8L13.2 4v3.8c0 3.2-2.2 5.4-5.2 6.4-3-1-5.2-3.2-5.2-6.4V4L8 1.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5.7 8.1l1.5 1.5 3.1-3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+      function renderChatMarkdown(rawText) {
+        const s = String(rawText || '');
+        const parts = s.split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
+        let html = '';
+        for (let i = 0; i < parts.length; i += 3) {
+          const prose = parts[i] || '';
+          if (prose) {
+            let safe = esc(prose);
+            safe = safe.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+            safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+            safe = safe.replace(/\n/g, '<br/>');
+            html += safe;
+          }
+          if (i + 2 < parts.length) {
+            const code = parts[i + 2] || '';
+            html += '<pre><code>' + esc(code.replace(/^\n+|\n+$/g, '')) + '</code></pre>';
+          }
+        }
+        return html || '<span style="color:var(--text-3);">(空回复)</span>';
+      }
 
       const FALLBACK_WB_CATALOG = [
         { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', vendor: 'DeepSeek', creditRate: '~0.11x', creditBadge: '省分主力', desc: '极速省分 · 联网搜索/快写/总结首选（实测 ~0.2 积分/次）', featured: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
@@ -1605,33 +1855,77 @@ container holding the app. Specify either width or maxWidth, and either height o
         const wbSearchMeta = wbById[wbInfo.searchModel] || wbFeatured[0] || wbCatalog[0];
         const wbQuota = wbInfo.quota || {
           monthKey: new Date().toISOString().slice(0, 7),
-          planLabel: 'Pro 会员',
-          monthlyBase: 10000,
+          planLabel: '未校准',
+          monthlyBase: null,
           checkinBonus: 0,
-          monthlyTotal: 10000,
+          monthlyTotal: null,
           usedBase: 0,
           trackedUsed: Number(wbInfo.telemetry?.totalCreditsUsed || 0),
           usedTotal: Number(wbInfo.telemetry?.totalCreditsUsed || 0),
-          remaining: Math.max(0, 10000 - Number(wbInfo.telemetry?.totalCreditsUsed || 0)),
-          remainingPercent: 100,
+          remaining: null,
+          remainingPercent: null,
           resetTimeIso: null,
           calibrated: false,
         };
+        const wbCalibrated = Boolean(wbQuota.calibrated) && typeof wbQuota.monthlyTotal === 'number' && wbQuota.monthlyTotal > 0;
         const wbCheckin = wbInfo.checkin || {
           lastDate: '',
           todayClaimed: false,
-          lastStatus: 'never_run',
+          lastStatus: 'never',
           streakDays: 0,
           creditsAddedToday: 0,
-          taskInstalled: false,
+          scheduledTaskInstalled: false,
           lastRunAt: null,
           lastMessage: '',
         };
         const fmtNum = (n) => {
           const v = Number(n);
-          if (!Number.isFinite(v)) return '0';
+          if (n === null || n === undefined || !Number.isFinite(v)) return '--';
           return Math.abs(v - Math.round(v)) < 0.005 ? String(Math.round(v)) : String(Math.round(v * 100) / 100);
         };
+
+        const pcState = snapshot.parallelChat || { activeSessionId: '', sessions: [], modelsCatalog: null };
+        const pcSessions = Array.isArray(pcState.sessions) ? pcState.sessions : [];
+        if (!chatActiveSessionId || !pcSessions.some((s) => s.id === chatActiveSessionId)) {
+          chatActiveSessionId = pcState.activeSessionId || (pcSessions[0]?.id || '');
+        }
+        const pcActive = pcSessions.find((s) => s.id === chatActiveSessionId) || pcSessions[0] || null;
+
+        function renderTopHeader(subtitle) {
+          return (
+            '<header class="topbar">' +
+              '<div class="topbar-left">' +
+                '<h1 class="page-title">Models &amp; Usage</h1>' +
+                '<div class="page-sub">' + esc(subtitle) + '</div>' +
+              '</div>' +
+              '<div class="topbar-actions">' +
+                '<nav class="nav-seg" aria-label="视图切换">' +
+                  '<button type="button" class="nav-btn' + (activeView === 'main' ? ' active' : '') + '" data-nav-view="main">' + SVG_GRID + '<span>概览与分工</span></button>' +
+                  '<button type="button" class="nav-btn' + (activeView === 'chat' ? ' active' : '') + '" data-nav-view="chat">' + SVG_CHAT + '<span>平行对话</span>' + (pcSessions.length > 0 ? '<span class="nav-count">' + pcSessions.length + '</span>' : '') + '</button>' +
+                  '<button type="button" class="nav-btn' + (activeView === 'providers' ? ' active' : '') + '" data-nav-view="providers">' + SVG_PLUG + '<span>官网 API</span>' + (extState.configuredCount > 0 ? '<span class="nav-count">' + extState.configuredCount + '</span>' : '') + '</button>' +
+                '</nav>' +
+                '<button type="button" class="btn" id="btn-refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? '同步中…' : '刷新') + '</button>' +
+              '</div>' +
+            '</header>'
+          );
+        }
+
+        function bindTopHeaderEvents() {
+          document.querySelectorAll('[data-nav-view]').forEach((b) => {
+            b.addEventListener('click', () => {
+              const v = b.getAttribute('data-nav-view') || 'main';
+              if (v === activeView) return;
+              activeView = v;
+              if (v === 'providers') activeSubpage = 'catalog';
+              openRoleMenu = null;
+              render();
+            });
+          });
+          document.getElementById('btn-refresh')?.addEventListener('click', async () => {
+            await callTool('usage_get_snapshot', { refresh: true });
+            showToast('额度与配置已刷新');
+          });
+        }
 
         const allCodexModels = Array.isArray(cx.models) ? cx.models : [];
         const visibleCodex = allCodexModels.filter((m) => m.visibility !== 'hide' || m.slug === cx.activeModel);
@@ -1732,47 +2026,44 @@ container holding the app. Specify either width or maxWidth, and either height o
         const wbFeaturedRowsHtml = wbFeatured.map(renderWbModelRow).join('');
         const wbExtraRowsHtml = wbExtra.map(renderWbModelRow).join('');
         const wbCalibrateHtml = wbCalibrateOpen
-          ? '<div class="wb-legend" style="flex-direction:column;align-items:stretch;gap:8px;background:rgba(6,182,212,0.045);">' +
+          ? '<div class="wb-legend" style="flex-direction:column;align-items:stretch;gap:8px;background:rgba(34,211,238,0.04);">' +
               '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
-                '<span style="font-weight:600;color:var(--text-1);">校准本月 WorkBuddy 积分额度（切模型/刷新时同步更新）</span>' +
+                '<span style="font-weight:600;color:var(--text-1);">填写真实月度总额与当前剩余（绝不虚构默认数字）</span>' +
                 '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-                  '<button type="button" class="wb-mini-btn" data-wb-preset="1000" data-wb-plan="Free 免费版">Free 1000</button>' +
-                  '<button type="button" class="wb-mini-btn" data-wb-preset="10000" data-wb-plan="Pro 会员">Pro 1万</button>' +
-                  '<button type="button" class="wb-mini-btn" data-wb-preset="30000" data-wb-plan="Pro+ 会员">Pro+ 3万</button>' +
-                  '<button type="button" class="wb-mini-btn" data-wb-preset="100000" data-wb-plan="Ultra 会员">Ultra 10万</button>' +
+                  '<button type="button" class="wb-mini-btn" data-wb-preset="1000" data-wb-plan="体验/基础">1,000</button>' +
+                  '<button type="button" class="wb-mini-btn" data-wb-preset="4000" data-wb-plan="4000 积分池">4,000</button>' +
+                  '<button type="button" class="wb-mini-btn" data-wb-preset="10000" data-wb-plan="Pro 1万">10,000</button>' +
+                  '<button type="button" class="wb-mini-btn" data-wb-preset="30000" data-wb-plan="Pro+ 3万">30,000</button>' +
                 '</div>' +
               '</div>' +
               '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;">' +
-                '<span>套餐月度总额</span>' +
-                '<input type="number" min="0" step="100" class="num-input" style="width:82px;" id="inp-wb-monthly-base" value="' + esc(wbQuota.monthlyBase ?? 10000) + '" />' +
-                '<span>当前剩余积分</span>' +
-                '<input type="number" min="0" step="1" class="num-input" style="width:82px;" id="inp-wb-remaining" value="' + esc(wbQuota.remaining ?? 10000) + '" />' +
-                '<button type="button" class="btn-accent" style="padding:3px 11px;font-size:11px;" id="btn-wb-save-quota"' + (busy ? ' disabled' : '') + '>保存校准</button>' +
+                '<span>本月总额</span>' +
+                '<input type="number" min="1" step="100" class="num-input" style="width:86px;" id="inp-wb-monthly-base" placeholder="例如 4000" value="' + esc(wbQuota.monthlyBase ?? '') + '" />' +
+                '<span>当前剩余</span>' +
+                '<input type="number" min="0" step="1" class="num-input" style="width:86px;" id="inp-wb-remaining" placeholder="例如 3950" value="' + esc(wbQuota.remaining ?? '') + '" />' +
+                '<button type="button" class="btn-accent" style="padding:3px 12px;font-size:11px;" id="btn-wb-save-quota"' + (busy ? ' disabled' : '') + '>保存真实额度</button>' +
               '</div>' +
             '</div>'
           : '';
-        const wbCheckinSummary = wbCheckin.todayClaimed
-          ? '✓ 今日已签到' + (wbCheckin.creditsAddedToday ? ' (+' + fmtNum(wbCheckin.creditsAddedToday) + '分)' : '') + (wbCheckin.streakDays ? ' · 连续 ' + wbCheckin.streakDays + ' 天' : '')
-          : '○ 今日待签到' + ((wbCheckin.scheduledTaskInstalled || wbCheckin.taskInstalled) ? ' · 开机自启任务已启用' : ' · 未装自启任务');
         const wbDrawerHtml = wbSectionExpanded
           ? '<div class="wb-fold-body">' +
               '<div class="wb-legend">' +
                 '<span>' +
-                  '<b>' + esc(wbQuota.monthKey || '本月') + '</b> 总额 <b>' + esc(fmtNum(wbQuota.monthlyTotal)) + '</b>' +
-                  (wbQuota.checkinBonus > 0 ? ' (含签到 +' + esc(fmtNum(wbQuota.checkinBonus)) + ')' : '') +
-                  ' · 已用 <b>' + esc(fmtNum(wbQuota.usedTotal)) + '</b>' +
-                  ' · 剩余 <b style="color:#22d3ee;">' + esc(fmtNum(wbQuota.remaining)) + '</b>' +
-                  ' · <span style="color:#4ade80;">🔒 CoT 思维链隔离</span>' +
+                  (wbCalibrated
+                    ? '<b>' + esc(wbQuota.monthKey || '本月') + '</b> 总额 <b>' + esc(fmtNum(wbQuota.monthlyTotal)) + '</b>' +
+                      (wbQuota.checkinBonus > 0 ? ' (含签到 +' + esc(fmtNum(wbQuota.checkinBonus)) + ')' : '') +
+                      ' · 已用 <b>' + esc(fmtNum(wbQuota.usedTotal)) + '</b>' +
+                      ' · 剩余 <b style="color:#22d3ee;">' + esc(fmtNum(wbQuota.remaining)) + '</b>'
+                    : '<b>未校准月度总额</b> · 本机已真实记录消耗 <b>' + esc(fmtNum(wbQuota.trackedUsed)) + '</b> 积分（官方 CLI 不返回账户余额，请点右侧填入真实总额）') +
                 '</span>' +
                 '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
-                  '<button type="button" class="btn btn-subtle" style="padding:2px 9px;font-size:11px;" id="btn-wb-toggle-cal">' + (wbCalibrateOpen ? '收起校准' : '校准本月总额') + '</button>' +
-                  '<button type="button" class="btn btn-subtle" style="padding:2px 9px;font-size:11px;" id="btn-wb-checkin-now"' + (busy ? ' disabled' : '') + '>' + (busy ? '执行中…' : '立即签到') + '</button>' +
+                  '<button type="button" class="btn btn-subtle" style="padding:2px 9px;font-size:11px;" id="btn-wb-toggle-cal">' + (wbCalibrateOpen ? '收起校准' : (wbCalibrated ? '修改额度' : '填入真实额度')) + '</button>' +
+                  '<button type="button" class="btn btn-subtle" style="padding:2px 9px;font-size:11px;" id="btn-wb-bonus-add"' + (busy ? ' disabled' : '') + '>补记签到 +100</button>' +
                   '<button type="button" class="btn btn-subtle" style="padding:2px 9px;font-size:11px;" id="btn-wb-main-ping"' + (busy ? ' disabled' : '') + '>' + (busy ? '检测中…' : '实测连通') + '</button>' +
                 '</div>' +
               '</div>' +
               '<div class="wb-legend" style="padding-top:5px;padding-bottom:5px;font-size:11px;color:var(--text-3);">' +
-                '<span>' + esc(wbCheckinSummary) + (wbCheckin.lastMessage ? ' · ' + esc(wbCheckin.lastMessage) : '') + '</span>' +
-                '<span>积分按 Token × 模型倍率扣费 · 侧边栏「平行对话」可直接当主模型聊天</span>' +
+                '<span>WorkBuddy 桌面端关闭了系统无障碍控件树，无法后台静默代点签到；在客户端手动领完礼包后点「补记签到 +100」即可同步入账。</span>' +
               '</div>' +
               wbCalibrateHtml +
               wbFeaturedRowsHtml +
@@ -2034,6 +2325,227 @@ container holding the app. Specify either width or maxWidth, and either height o
                 : '') +
             '</div>'
           : '';
+
+        // ===== VIEW 2: BUILT-IN PARALLEL MAIN CHAT (WorkBuddy / Codex Plus / Official APIs) =====
+        if (activeView === 'chat') {
+          const curModelRef = pcActive?.modelRef || ('workbuddy:' + (wbInfo.defaultModel || 'deepseek-v4-pro'));
+          const curEffort = pcActive?.effort || wbInfo.defaultEffort || 'medium';
+          const curMode = pcActive?.mode || 'pure_llm';
+          const isWbRef = curModelRef.startsWith('workbuddy:');
+          const isCodexRef = curModelRef.startsWith('codex:');
+          const wbModelsList = chatShowAllWb ? wbCatalog : wbFeatured;
+          const configuredExt = extProviders.filter((p) => p.hasKey && p.enabled);
+
+          const wbOpts = wbModelsList
+            .map((m) => {
+              const ref = 'workbuddy:' + m.id;
+              return '<option value="' + esc(ref) + '"' + (curModelRef === ref ? ' selected' : '') + '>WorkBuddy · ' + esc(m.label) + ' [' + esc(m.creditRate) + ']</option>';
+            })
+            .join('');
+          const codexOpts = visibleCodex
+            .map((m) => {
+              const ref = 'codex:' + m.slug;
+              return '<option value="' + esc(ref) + '"' + (curModelRef === ref ? ' selected' : '') + '>Codex Plus · ' + esc(m.displayName || m.slug) + '</option>';
+            })
+            .join('');
+          const extOpts = configuredExt
+            .map((p) => {
+              const ref = 'ext:' + p.id + ':' + (p.defaultModel || p.models?.[0] || '');
+              return '<option value="' + esc(ref) + '"' + (curModelRef === ref ? ' selected' : '') + '>' + esc(p.name) + ' · ' + esc(p.defaultModel || '-') + '</option>';
+            })
+            .join('');
+
+          const sessOpts = pcSessions.length
+            ? pcSessions
+                .map((s) => '<option value="' + esc(s.id) + '"' + (pcActive && pcActive.id === s.id ? ' selected' : '') + '>' + esc(s.title || '新平行对话') + ' (' + (s.messages?.length || 0) + ')</option>')
+                .join('')
+            : '<option value="">尚未创建会话（发送首条消息自动创建）</option>';
+
+          const effLevels = isCodexRef ? ['low', 'medium', 'high', 'xhigh', 'max'] : ['low', 'medium', 'high', 'xhigh', 'max'];
+          const msgs = Array.isArray(pcActive?.messages) ? pcActive.messages : [];
+          const streamHtml = msgs.length
+            ? msgs
+                .map((m, idx) => {
+                  const isUser = m.role === 'user';
+                  const metaBits = [];
+                  if (m.modelLabel) metaBits.push(m.modelLabel);
+                  if (typeof m.creditUsed === 'number') metaBits.push('-' + fmtNum(m.creditUsed) + ' 积分');
+                  if (typeof m.latencyMs === 'number') metaBits.push((m.latencyMs / 1000).toFixed(1) + 's');
+                  const thinkHtml = !isUser && m.thinking
+                    ? '<details class="chat-think"><summary>本地思考过程（仅此查看，切换模型时不回传防污染）</summary><div class="chat-think-body">' + esc(m.thinking) + '</div></details>'
+                    : '';
+                  return (
+                    '<div class="chat-msg role-' + (isUser ? 'user' : 'assistant') + '">' +
+                      '<div class="chat-msg-head">' +
+                        '<span>' + (isUser ? '你' : esc(m.modelLabel || 'AI')) + '</span>' +
+                        (!isUser && metaBits.length > 1 ? '<span>' + esc(metaBits.slice(1).join(' · ')) + '</span>' : '') +
+                        (!isUser ? '<button type="button" class="wb-mini-btn" data-chat-copy="' + idx + '">复制</button>' : '') +
+                      '</div>' +
+                      '<div class="chat-bubble">' +
+                        thinkHtml +
+                        (isUser ? esc(m.text) : renderChatMarkdown(m.text)) +
+                      '</div>' +
+                    '</div>'
+                  );
+                })
+                .join('')
+            : '<div class="chat-empty">' +
+                '<div class="chat-empty-title">独立平行主对话（类似 DSH，中途可随时换模型）</div>' +
+                '<div style="font-size:12px;line-height:1.6;">直接在这里用 <b>WorkBuddy（DeepSeek / Kimi / GLM / 混元限免）</b>、<b>Codex Plus</b> 或 <b>官网 API</b> 聊天；与左侧 Gemini/Claude 主会话完全隔离，切换模型时自动剥离思维链防污染。</div>' +
+              '</div>';
+
+          root.innerHTML =
+            renderTopHeader('与左侧 Gemini / Claude 主会话物理隔离 · 中途随时切换模型且自动剥离 CoT') +
+            '<div class="chat-shell">' +
+              '<div class="chat-bar">' +
+                '<div class="chat-bar-row">' +
+                  '<select class="chat-select" id="sel-chat-session" aria-label="选择会话">' + sessOpts + '</select>' +
+                  '<button type="button" class="btn" id="btn-chat-new"' + (busy || chatSending ? ' disabled' : '') + '>+ 新对话</button>' +
+                  (pcActive ? '<button type="button" class="btn btn-subtle" id="btn-chat-del"' + (busy || chatSending ? ' disabled' : '') + '>删除</button>' : '') +
+                '</div>' +
+                '<div class="chat-bar-row">' +
+                  '<select class="chat-select" id="sel-chat-model" aria-label="选择主模型">' +
+                    '<optgroup label="WorkBuddy 会员积分池 (' + (chatShowAllWb ? '全部 ' + wbCatalog.length + ' 款' : '精选 ' + wbFeatured.length + ' 款') + ')">' + wbOpts + '</optgroup>' +
+                    '<optgroup label="OpenAI Codex Plus (纯会员防扣费锁)">' + codexOpts + '</optgroup>' +
+                    (extOpts ? '<optgroup label="已配置的官网 API 池">' + extOpts + '</optgroup>' : '') +
+                  '</select>' +
+                  '<button type="button" class="wb-mini-btn" id="btn-chat-wb-all">' + (chatShowAllWb ? '仅看精选' : '显示全部20款') + '</button>' +
+                  '<span class="pill-tag rate-free" style="display:inline-flex;align-items:center;gap:4px;">' + SVG_SHIELD + 'CoT 隔离</span>' +
+                '</div>' +
+                '<div class="chat-bar-row" style="justify-content:flex-start;gap:6px;">' +
+                  (isWbRef || isCodexRef
+                    ? '<span class="effort-label">思考深度</span>' +
+                      effLevels.map((lv) => '<button type="button" class="effort-chip' + (curEffort === lv ? ' active' : '') + '" data-chat-eff="' + esc(lv) + '">' + esc(lv) + '</button>').join('')
+                    : '') +
+                  (isWbRef
+                    ? '<span class="effort-label" style="margin-left:8px;">工具</span>' +
+                      [
+                        ['pure_llm', '纯对话'],
+                        ['web_search', '联网搜索'],
+                        ['read_only', '只读仓库'],
+                      ]
+                        .map(([mv, ml]) => '<button type="button" class="effort-chip' + (curMode === mv ? ' active' : '') + '" data-chat-mode="' + mv + '">' + ml + '</button>')
+                        .join('')
+                    : '') +
+                '</div>' +
+              '</div>' +
+              '<div class="chat-stream" id="chat-stream">' + streamHtml + '</div>' +
+              '<div class="chat-composer">' +
+                '<textarea class="chat-textarea" id="inp-chat-prompt" placeholder="输入消息直接与所选模型对话…（Enter 发送，Shift+Enter 换行）"' + (chatSending ? ' disabled' : '') + '>' + esc(chatDraft) + '</textarea>' +
+                '<div class="chat-composer-foot">' +
+                  '<span style="font-size:11px;color:var(--text-3);">' +
+                    (wbCalibrated
+                      ? 'WorkBuddy 剩余 ' + fmtNum(wbQuota.remaining) + ' / ' + fmtNum(wbQuota.monthlyTotal) + ' 积分'
+                      : 'WorkBuddy 本机已耗 ' + fmtNum(wbQuota.trackedUsed) + ' 积分（可在概览页填入真实总额）') +
+                  '</span>' +
+                  '<button type="button" class="btn-accent" id="btn-chat-send"' + (busy || chatSending ? ' disabled' : '') + '>' + (chatSending ? '模型生成中…' : '发送消息') + '</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+
+          bindTopHeaderEvents();
+          const streamEl = document.getElementById('chat-stream');
+          if (streamEl) streamEl.scrollTop = streamEl.scrollHeight;
+
+          const inpEl = document.getElementById('inp-chat-prompt');
+          inpEl?.addEventListener('input', (e) => { chatDraft = e.target.value || ''; });
+          const doSend = async () => {
+            const text = (chatDraft || '').trim();
+            if (!text || chatSending || busy) return;
+            chatSending = true;
+            render();
+            try {
+              const res = await callTool('parallel_chat_send', {
+                sessionId: pcActive?.id || '',
+                prompt: text,
+                modelRef: curModelRef,
+                effort: curEffort,
+                mode: curMode,
+              });
+              if (res && !res.isError) {
+                chatDraft = '';
+                const newActive = res.structuredContent?.parallelChat?.activeSessionId;
+                if (newActive) chatActiveSessionId = newActive;
+              }
+            } finally {
+              chatSending = false;
+              render();
+            }
+          };
+          inpEl?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              doSend();
+            }
+          });
+          document.getElementById('btn-chat-send')?.addEventListener('click', doSend);
+          document.getElementById('sel-chat-session')?.addEventListener('change', (e) => {
+            chatActiveSessionId = e.target.value || '';
+            render();
+          });
+          document.getElementById('btn-chat-new')?.addEventListener('click', async () => {
+            const res = await callTool('parallel_chat_new', { modelRef: curModelRef, effort: curEffort, mode: curMode });
+            const nid = res?.structuredContent?.lastAction?.sessionId;
+            if (nid) chatActiveSessionId = nid;
+            render();
+          });
+          document.getElementById('btn-chat-del')?.addEventListener('click', async () => {
+            if (!pcActive?.id) return;
+            await callTool('parallel_chat_delete', { sessionId: pcActive.id });
+            chatActiveSessionId = '';
+            render();
+          });
+          document.getElementById('btn-chat-wb-all')?.addEventListener('click', () => {
+            chatShowAllWb = !chatShowAllWb;
+            render();
+          });
+          document.getElementById('sel-chat-model')?.addEventListener('change', async (e) => {
+            const nextRef = e.target.value;
+            if (!nextRef) return;
+            if (!pcActive?.id) {
+              const res = await callTool('parallel_chat_new', { modelRef: nextRef, effort: curEffort, mode: curMode });
+              const nid = res?.structuredContent?.lastAction?.sessionId;
+              if (nid) chatActiveSessionId = nid;
+            } else {
+              await callTool('parallel_chat_model', { sessionId: pcActive.id, modelRef: nextRef, effort: curEffort, mode: curMode });
+            }
+            showToast('已切换平行对话模型');
+          });
+          document.querySelectorAll('[data-chat-eff]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const lv = b.getAttribute('data-chat-eff');
+              if (!lv) return;
+              if (!pcActive?.id) {
+                const res = await callTool('parallel_chat_new', { modelRef: curModelRef, effort: lv, mode: curMode });
+                const nid = res?.structuredContent?.lastAction?.sessionId;
+                if (nid) chatActiveSessionId = nid;
+              } else {
+                await callTool('parallel_chat_model', { sessionId: pcActive.id, modelRef: curModelRef, effort: lv, mode: curMode });
+              }
+            });
+          });
+          document.querySelectorAll('[data-chat-mode]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const mv = b.getAttribute('data-chat-mode');
+              if (!mv) return;
+              if (!pcActive?.id) {
+                const res = await callTool('parallel_chat_new', { modelRef: curModelRef, effort: curEffort, mode: mv });
+                const nid = res?.structuredContent?.lastAction?.sessionId;
+                if (nid) chatActiveSessionId = nid;
+              } else {
+                await callTool('parallel_chat_model', { sessionId: pcActive.id, modelRef: curModelRef, effort: curEffort, mode: mv });
+              }
+            });
+          });
+          document.querySelectorAll('[data-chat-copy]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const i = Number(b.getAttribute('data-chat-copy'));
+              const txt = msgs[i]?.text || '';
+              try { await navigator.clipboard.writeText(txt); showToast('已复制回复'); } catch { showToast('复制失败'); }
+            });
+          });
+          return;
+        }
 
         // ===== SUBPAGE STUDIO: External Official API Pool (Cherry Studio × LobeHub × New API) =====
         if (activeView === 'providers') {
@@ -2322,30 +2834,19 @@ container holding the app. Specify either width or maxWidth, and either height o
           }
 
           root.innerHTML =
-            '<header class="subpage-head">' +
-              '<div class="subpage-crumb">' +
-                '<button type="button" class="btn-back" id="btn-back-tri">← 返回主力三模型</button>' +
-                '<div>' +
-                  '<div style="font-size:15px;font-weight:600;color:var(--text-1);">扩展官方 API 池</div>' +
-                  '<div style="font-size:11px;color:var(--text-3);">角落次级工作台 · 不占主力 Gemini / GPT / Claude 版面</div>' +
-                '</div>' +
-              '</div>' +
+            renderTopHeader('扩展官网 API 池与 WorkBuddy 高级设置 · 不占主力四池版面') +
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
               '<div class="seg-tabs">' +
                 '<button type="button" class="seg-tab' + (activeSubpage === 'workbuddy' ? ' active' : '') + '" data-subpage="workbuddy">WorkBuddy 会员</button>' +
                 '<button type="button" class="seg-tab' + (activeSubpage === 'catalog' ? ' active' : '') + '" data-subpage="catalog">官网 API 池</button>' +
                 '<button type="button" class="seg-tab' + (activeSubpage === 'telemetry' ? ' active' : '') + '" data-subpage="telemetry">余额与路由</button>' +
                 '<button type="button" class="seg-tab' + (activeSubpage === 'vault' ? ' active' : '') + '" data-subpage="vault">保险箱安全</button>' +
               '</div>' +
-            '</header>' +
+            '</div>' +
             bodyHtml;
 
           // Bind Subpage Events
-          document.getElementById('btn-back-tri')?.addEventListener('click', () => {
-            activeView = 'main';
-            creatingCustom = false;
-            showRawKeyInput = false;
-            render();
-          });
+          bindTopHeaderEvents();
           document.querySelectorAll('[data-subpage]').forEach((b) => {
             b.addEventListener('click', () => {
               activeSubpage = b.getAttribute('data-subpage') || 'catalog';
@@ -2451,26 +2952,15 @@ container holding the app. Specify either width or maxWidth, and either height o
           .map((p) => '<span class="corner-dot" style="background:' + esc(p.hasKey ? p.color : '#52525b') + '"></span>')
           .join('');
 
-        const wbRemPct = typeof wbQuota.remainingPercent === 'number' ? wbQuota.remainingPercent : 100;
-        const wbPoolMeta = wbInfo.installed
-          ? '剩 ' + fmtNum(wbQuota.remaining) + ' / 月总 ' + fmtNum(wbQuota.monthlyTotal) + ' · 已用 ' + fmtNum(wbQuota.usedTotal) + (wbCheckin.todayClaimed ? ' · 今日已签' : '')
-          : '未检测到 codebuddy CLI';
+        const wbRemPct = wbCalibrated && typeof wbQuota.remainingPercent === 'number' ? wbQuota.remainingPercent : null;
+        const wbPoolMeta = !wbInfo.installed
+          ? '未检测到 codebuddy CLI'
+          : wbCalibrated
+            ? '剩 ' + fmtNum(wbQuota.remaining) + ' / 月总 ' + fmtNum(wbQuota.monthlyTotal) + ' · 已用 ' + fmtNum(wbQuota.usedTotal)
+            : '本机已耗 ' + fmtNum(wbQuota.trackedUsed) + ' 积分 · 点击填入真实月度总额';
 
         root.innerHTML =
-          '<header class="topbar">' +
-            '<div class="topbar-left">' +
-              '<h1 class="page-title">Models &amp; Usage</h1>' +
-              '<div class="page-sub">主对话框模型由右上角自选 · 下方控制子 Agent 分工、Codex 与 WorkBuddy 执行模型</div>' +
-            '</div>' +
-            '<div class="topbar-actions">' +
-              '<button type="button" class="corner-trigger" id="btn-open-ext-top" title="角落独立子页：管理 DeepSeek / OpenAI / Anthropic / Kimi / 硅基流动 / 混元等官网 API">' +
-                '<span class="corner-dots">' + cornerDots + '</span>' +
-                '<span>官网 API 池</span>' +
-                '<span class="corner-badge">' + extState.configuredCount + '</span>' +
-              '</button>' +
-              '<button type="button" class="btn" id="btn-refresh"' + (busy ? ' disabled' : '') + '>' + (busy ? '同步中…' : '刷新') + '</button>' +
-            '</div>' +
-          '</header>' +
+          renderTopHeader('顶部可直接切「平行对话」用 WorkBuddy / Codex 聊天 · 下方管理四池配额与子 Agent 分工') +
 
           '<div>' +
             '<div class="section-head"><span>剩余额度</span><span>四个独立会员配额池</span></div>' +
@@ -2511,17 +3001,19 @@ container holding the app. Specify either width or maxWidth, and either height o
                   '<span class="pool-pct">' + (x5Rem !== null && x5Rem !== undefined ? Math.round(x5Rem) + '%' : '--') + '</span>' +
                 '</div>' +
               '</div>' +
-              '<div class="pool-row clickable" id="row-wb-pool" title="点击展开/收起 WorkBuddy 月度积分明细、校准、每日签到与精选模型">' +
+              '<div class="pool-row clickable" id="row-wb-pool" title="点击展开 WorkBuddy 真实积分校准与精选模型">' +
                 '<div class="pool-left">' +
                   '<span class="brand-icon">' + SVG_WORKBUDDY + '</span>' +
                   '<span class="pool-name">WorkBuddy</span>' +
-                  '<span class="pill-tag wb-tag">' + esc(wbQuota.planLabel || '会员积分池') + ' · 月总 ' + esc(fmtNum(wbQuota.monthlyTotal)) + '</span>' +
+                  '<span class="pill-tag wb-tag">' + (wbCalibrated ? '月总 ' + esc(fmtNum(wbQuota.monthlyTotal)) : '待校准') + '</span>' +
                   (wbInfo.cotIsolation !== false ? '<span class="pill-tag rate-free" title="DeepSeek/WorkBuddy 子 Agent 思维链已强制剥离，防止污染高智力主模型">CoT隔离</span>' : '') +
                 '</div>' +
                 '<div class="pool-right">' +
                   '<span class="pool-meta">' + esc(wbPoolMeta) + '</span>' +
-                  '<div class="pool-meter"><div class="pool-meter-fill" style="width:' + Math.max(0, Math.min(100, Number(wbRemPct) || 0)) + '%;background:' + pctColor(wbRemPct, 'var(--accent-wb)') + '"></div></div>' +
-                  '<span class="pool-pct">' + (wbInfo.installed ? Math.round(wbRemPct) + '%' : '--') + '</span>' +
+                  (wbCalibrated
+                    ? '<div class="pool-meter"><div class="pool-meter-fill" style="width:' + Math.max(0, Math.min(100, Number(wbRemPct) || 0)) + '%;background:' + pctColor(wbRemPct, 'var(--accent-wb)') + '"></div></div>' +
+                      '<span class="pool-pct">' + Math.round(wbRemPct) + '%</span>'
+                    : '<button type="button" class="wb-mini-btn is-search" id="btn-wb-quick-cal">填入额度</button>') +
                 '</div>' +
               '</div>' +
             '</div>' +
@@ -2585,15 +3077,23 @@ container holding the app. Specify either width or maxWidth, and either height o
           '</div>';
 
         // Bindings
+        bindTopHeaderEvents();
         const openExtSubpage = () => {
           activeView = 'providers';
           activeSubpage = 'catalog';
           render();
         };
-        document.getElementById('btn-open-ext-top')?.addEventListener('click', openExtSubpage);
         document.getElementById('btn-open-ext-corner')?.addEventListener('click', openExtSubpage);
+        document.getElementById('btn-wb-quick-cal')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          wbSectionExpanded = true;
+          wbCalibrateOpen = true;
+          render();
+          document.getElementById('inp-wb-monthly-base')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
         document.getElementById('row-wb-pool')?.addEventListener('click', () => {
           wbSectionExpanded = !wbSectionExpanded;
+          if (!wbCalibrated && wbSectionExpanded) wbCalibrateOpen = true;
           render();
           if (wbSectionExpanded) {
             document.getElementById('btn-wb-fold-bar')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2626,20 +3126,21 @@ container holding the app. Specify either width or maxWidth, and either height o
         document.getElementById('btn-wb-save-quota')?.addEventListener('click', async (e) => {
           e.stopPropagation();
           const monthlyBase = Number(document.getElementById('inp-wb-monthly-base')?.value);
-          const remaining = Number(document.getElementById('inp-wb-remaining')?.value);
-          if (!Number.isFinite(monthlyBase) || monthlyBase < 0 || !Number.isFinite(remaining) || remaining < 0) {
-            showToast('请输入有效的非负积分数值');
+          const remainingRaw = document.getElementById('inp-wb-remaining')?.value;
+          const remaining = remainingRaw === '' ? monthlyBase : Number(remainingRaw);
+          if (!Number.isFinite(monthlyBase) || monthlyBase <= 0 || !Number.isFinite(remaining) || remaining < 0) {
+            showToast('请填入有效的正数月度总额和剩余积分');
             return;
           }
           await callTool('workbuddy_ui_update_quota', { monthlyBase, remaining });
           wbCalibrateOpen = false;
-          showToast('WorkBuddy 本月积分已校准并刷新');
+          showToast('WorkBuddy 真实月度积分已保存');
         });
-        document.getElementById('btn-wb-checkin-now')?.addEventListener('click', async (e) => {
+        document.getElementById('btn-wb-bonus-add')?.addEventListener('click', async (e) => {
           e.stopPropagation();
-          const res = await callTool('workbuddy_ui_checkin_now', { force: false });
-          const ck = res?.structuredContent?.externalProviders?.workbuddy?.checkin;
-          showToast(ck?.lastMessage || (ck?.todayClaimed ? 'WorkBuddy 今日签到已完成' : '签到脚本已执行'));
+          const nextBonus = (Number(wbQuota.checkinBonus) || 0) + 100;
+          await callTool('workbuddy_ui_update_quota', { checkinBonus: nextBonus });
+          showToast('已补记今日签到奖励 +100 积分');
         });
         document.getElementById('btn-wb-main-ping')?.addEventListener('click', async (e) => {
           e.stopPropagation();
@@ -2653,7 +3154,7 @@ container holding the app. Specify either width or maxWidth, and either height o
             if (!id || id === wbInfo.defaultModel) return;
             const res = await callTool('workbuddy_ui_update_config', { defaultModel: id });
             const q = res?.structuredContent?.externalProviders?.workbuddy?.quota;
-            showToast('已切换 ' + (wbById[id]?.label || id) + (q ? ' · 本月剩 ' + fmtNum(q.remaining) + '/' + fmtNum(q.monthlyTotal) : ''));
+            showToast('已切换 ' + (wbById[id]?.label || id) + (q?.calibrated ? ' · 本月剩 ' + fmtNum(q.remaining) + '/' + fmtNum(q.monthlyTotal) : ''));
           });
         });
         document.querySelectorAll('[data-wb-main-eff]').forEach((btn) => {
@@ -2694,11 +3195,6 @@ container holding the app. Specify either width or maxWidth, and either height o
             render();
           });
         });
-        document.getElementById('btn-refresh')?.addEventListener('click', async () => {
-          await callTool('usage_get_snapshot', { refresh: true });
-          showToast('额度与配置已刷新');
-        });
-
         document.getElementById('btn-toggle-adv')?.addEventListener('click', () => {
           showAdvanced = !showAdvanced;
           render();

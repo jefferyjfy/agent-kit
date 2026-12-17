@@ -554,35 +554,29 @@
     if (wbDraft.total === null) wbDraft.total = monthlyBase !== null ? String(monthlyBase) : (monthlyTotal !== null ? String(monthlyTotal) : '');
     if (wbDraft.remaining === null) wbDraft.remaining = remaining !== null ? String(remaining) : '';
 
-    const quotaHeadText =
-      monthlyTotal !== null && remaining !== null
-        ? `剩余 ${remaining} / 本月总额 ${monthlyTotal}`
-        : `桥接累计已用 ${usedTotal} 积分（填写下方总额与剩余即可校准）`;
+    const isCalibrated = Boolean(q?.calibrated && monthlyTotal !== null && remaining !== null);
+    const quotaHeadText = isCalibrated
+      ? `剩余 ${remaining} / 本月总额 ${monthlyTotal}`
+      : `待校准 · 本机桥接已耗 ${usedTotal} 积分（请填写真实月度总额，如 4000）`;
     const quotaFootLeft =
       q
-        ? `已用 ${usedTotal}${numOrNull(q.trackedUsed) !== null ? ` (含桥接 ${q.trackedUsed})` : ''}${numOrNull(q.checkinBonus) > 0 ? ` · 签到 +${q.checkinBonus}` : ''}`
+        ? `已用 ${usedTotal}${numOrNull(q.trackedUsed) !== null ? ` (含桥接 ${q.trackedUsed})` : ''}${numOrNull(q.checkinBonus) > 0 ? ` · 手动补记签到 +${q.checkinBonus}` : ''}`
         : teleLine;
     const quotaResetHtml = q?.resetTimeIso ? cdSpan(q.resetTimeIso) : '<span class="m-sub">月度重置</span>';
-    const calTag = q ? (q.calibrated ? '<span class="wb-pill-ok">已校准</span>' : '<span class="wb-pill-pending">未校准</span>') : '';
-    const planTag = q?.planLabel ? `<span class="m-sub">· ${esc(q.planLabel)}</span>` : '';
+    const calTag = q ? (isCalibrated ? '<span class="wb-pill-ok">已校准</span>' : '<span class="wb-pill-pending">待校准</span>') : '';
+    const planTag = isCalibrated && q?.planLabel ? `<span class="m-sub">· ${esc(q.planLabel)}</span>` : '';
     const isoTag = wb.cotIsolation !== false ? '<span class="wb-pill-iso" title="跨模型切换时自动清除思考链，绝不污染其他模型">CoT 隔离</span>' : '';
 
     const checkinRowHtml = `
       <div class="wb-checkin-row">
         <div class="wb-checkin-info">
           <div class="wb-checkin-title">
-            <span>📅 每日自动签到</span>
-            ${
-              ck?.todayClaimed
-                ? `<span class="wb-pill-ok">✓ 今日已领${numOrNull(ck.creditsAddedToday) > 0 ? ' +' + esc(ck.creditsAddedToday) : ''}</span>`
-                : '<span class="wb-pill-pending">今日待签</span>'
-            }
-            ${numOrNull(ck?.streakDays) > 0 ? `<span class="corner-mini-pill">连签 ${esc(ck.streakDays)} 天</span>` : ''}
-            ${(ck?.scheduledTaskInstalled || ck?.taskInstalled) ? '<span class="corner-mini-pill">定时任务 ✓</span>' : ''}
+            <span>每日签到说明</span>
+            ${numOrNull(q?.checkinBonus) > 0 ? `<span class="wb-pill-ok">本月已补记 +${esc(q.checkinBonus)}</span>` : '<span class="wb-pill-pending">桌面端需手动签到</span>'}
           </div>
-          <div class="wb-checkin-sub">${esc(ck?.lastMessage || (ck?.lastDate ? `上次签到：${ck.lastDate}` : '点击右侧按钮可立即触发签到或同步状态'))}</div>
+          <div class="wb-checkin-sub">WorkBuddy 桌面端关闭了 Windows UIA，无法静默后台点击；手动签到后可点右侧补记 +100 积分</div>
         </div>
-        <button type="button" class="btn-ghost pc-btn-sm" id="btn-wb-checkin-now" ${wbActionBusy ? 'disabled' : ''}>${wbActionBusy ? '签到中…' : '立即签到'}</button>
+        <button type="button" class="btn-ghost pc-btn-sm" id="btn-wb-bonus-add" ${wbActionBusy ? 'disabled' : ''}>${wbActionBusy ? '保存中…' : '补记签到 +100'}</button>
       </div>`;
 
     const listModels = scWbShowAll ? catalog : featured;
@@ -638,8 +632,8 @@
             <span>${quotaResetHtml}</span>
           </div>
           <div class="wb-cal-row">
-            <label>月度总额 <input type="number" step="1" min="0" class="wb-cal-input" id="wb-cal-total" placeholder="如 1000" value="${esc(wbDraft.total)}" /></label>
-            <label>当前剩余 <input type="number" step="0.1" min="0" class="wb-cal-input" id="wb-cal-rem" placeholder="如 850" value="${esc(wbDraft.remaining)}" /></label>
+            <label>月度总额 <input type="number" step="1" min="0" class="wb-cal-input" id="wb-cal-total" placeholder="如 4000" value="${esc(wbDraft.total)}" /></label>
+            <label>当前剩余 <input type="number" step="0.1" min="0" class="wb-cal-input" id="wb-cal-rem" placeholder="如 3900" value="${esc(wbDraft.remaining)}" /></label>
             <button type="button" class="btn-ghost pc-btn-sm" id="btn-wb-cal-save" ${wbActionBusy ? 'disabled' : ''}>保存校准</button>
           </div>
         </div>
@@ -739,26 +733,26 @@
         wbActionBusy = false;
       }
     });
-    container.querySelector('#btn-wb-checkin-now')?.addEventListener('click', async () => {
+    container.querySelector('#btn-wb-bonus-add')?.addEventListener('click', async () => {
       if (wbActionBusy) return;
       wbActionBusy = true;
-      setMsg('pending', '正在执行 WorkBuddy 每日签到…');
+      setMsg('pending', '正在补记签到积分 +100…');
       renderModels(latestUsage);
       try {
-        const r = await sfetch('/api/workbuddy/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        const curBonus = Number(latestExtState?.workbuddy?.quota?.checkinBonus) || 0;
+        const r = await sfetch('/api/workbuddy/quota', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checkinBonus: curBonus + 100 }) });
         const j = await r.json();
         if (j?.ok) {
           if (j.externalProviders) latestExtState = j.externalProviders;
           wbDraft.total = null;
           wbDraft.remaining = null;
           lastExtHash = '';
-          const msg = j?.checkin?.lastMessage || j?.checkin?.message || 'WorkBuddy 每日签到已完成';
-          actionMsg = { kind: 'ok', text: `✓ ${msg}` };
+          actionMsg = { kind: 'ok', text: '✓ 已手动补记今日签到 +100 积分' };
         } else {
-          actionMsg = { kind: 'err', text: `签到失败：${j?.error || '未知错误'}` };
+          actionMsg = { kind: 'err', text: `补记失败：${j?.error || '未知错误'}` };
         }
       } catch (err) {
-        actionMsg = { kind: 'err', text: `签到请求失败：${err?.message || err}` };
+        actionMsg = { kind: 'err', text: `补记请求失败：${err?.message || err}` };
       } finally {
         wbActionBusy = false;
         renderModels(latestUsage);

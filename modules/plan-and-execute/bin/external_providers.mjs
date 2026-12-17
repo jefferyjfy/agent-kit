@@ -521,16 +521,17 @@ function writeWorkbuddyJsonAtomic(filePath, data) {
 }
 
 function computeWorkbuddyQuotaView(raw) {
-  const planLabel = String(raw.planLabel || 'Pro 会员').trim() || 'Pro 会员';
-  const monthlyBase = Math.max(0, wbRound2(raw.monthlyBase));
+  const calibrated = Boolean(raw.calibrated) && typeof raw.monthlyBase === 'number' && Number.isFinite(raw.monthlyBase) && raw.monthlyBase > 0;
+  const planLabel = String(raw.planLabel || '').trim() || (calibrated ? '会员积分' : '未校准');
+  const monthlyBase = calibrated ? Math.max(0, wbRound2(raw.monthlyBase)) : null;
   const checkinBonus = Math.max(0, wbRound2(raw.checkinBonus));
   const usedBase = Math.max(0, wbRound2(raw.usedBase));
   const trackedUsed = Math.max(0, wbRound3(raw.trackedUsed));
-  const monthlyTotal = Math.max(0, wbRound2(monthlyBase + checkinBonus));
+  const monthlyTotal = calibrated ? Math.max(0, wbRound2(monthlyBase + checkinBonus)) : null;
   const usedTotal = Math.max(0, wbRound2(usedBase + trackedUsed));
-  const remaining = Math.max(0, wbRound2(monthlyTotal - usedTotal));
+  const remaining = calibrated ? Math.max(0, wbRound2(monthlyTotal - usedTotal)) : null;
   const remainingPercent =
-    monthlyTotal > 0 ? Math.min(100, Math.max(0, wbRound1((remaining / monthlyTotal) * 100))) : 0;
+    calibrated && monthlyTotal > 0 ? Math.min(100, Math.max(0, wbRound1((remaining / monthlyTotal) * 100))) : null;
   return {
     monthKey: raw.monthKey || getLocalMonthKey(),
     planLabel,
@@ -543,7 +544,7 @@ function computeWorkbuddyQuotaView(raw) {
     remaining,
     remainingPercent,
     resetTimeIso: getNextMonthResetIso(),
-    calibrated: Boolean(raw.calibrated),
+    calibrated,
     updatedAt: raw.updatedAt || new Date().toISOString(),
   };
 }
@@ -552,8 +553,8 @@ function readAndRolloverWorkbuddyQuotaRaw() {
   const currentMonth = getLocalMonthKey();
   const defaults = {
     monthKey: currentMonth,
-    planLabel: 'Pro 会员',
-    monthlyBase: 10000,
+    planLabel: '',
+    monthlyBase: null,
     checkinBonus: 0,
     usedBase: 0,
     trackedUsed: 0,
@@ -572,14 +573,10 @@ function readAndRolloverWorkbuddyQuotaRaw() {
     return defaults;
   }
 
-  const planLabel =
-    typeof parsed.planLabel === 'string' && parsed.planLabel.trim()
-      ? parsed.planLabel.trim()
-      : defaults.planLabel;
-  const monthlyBase =
-    typeof parsed.monthlyBase === 'number' && Number.isFinite(parsed.monthlyBase) && parsed.monthlyBase >= 0
-      ? wbRound2(parsed.monthlyBase)
-      : defaults.monthlyBase;
+  const planLabel = typeof parsed.planLabel === 'string' ? parsed.planLabel.trim() : '';
+  const hasRealBase = typeof parsed.monthlyBase === 'number' && Number.isFinite(parsed.monthlyBase) && parsed.monthlyBase > 0;
+  const calibrated = Boolean(parsed.calibrated) && hasRealBase;
+  const monthlyBase = calibrated ? wbRound2(parsed.monthlyBase) : null;
 
   if (parsed.monthKey !== currentMonth) {
     const rolled = {
@@ -589,7 +586,7 @@ function readAndRolloverWorkbuddyQuotaRaw() {
       checkinBonus: 0,
       usedBase: 0,
       trackedUsed: 0,
-      calibrated: false,
+      calibrated,
       updatedAt: new Date().toISOString(),
     };
     try {
@@ -614,7 +611,7 @@ function readAndRolloverWorkbuddyQuotaRaw() {
       typeof parsed.trackedUsed === 'number' && Number.isFinite(parsed.trackedUsed) && parsed.trackedUsed >= 0
         ? wbRound3(parsed.trackedUsed)
         : 0,
-    calibrated: Boolean(parsed.calibrated),
+    calibrated,
     updatedAt: typeof parsed.updatedAt === 'string' && parsed.updatedAt ? parsed.updatedAt : new Date().toISOString(),
   };
 }
@@ -641,7 +638,10 @@ export function updateWorkbuddyQuota(patch) {
   }
   if (p.monthlyBase !== undefined && p.monthlyBase !== null && p.monthlyBase !== '') {
     const n = Number(p.monthlyBase);
-    if (Number.isFinite(n) && n >= 0) next.monthlyBase = wbRound2(n);
+    if (Number.isFinite(n) && n > 0) {
+      next.monthlyBase = wbRound2(n);
+      next.calibrated = true;
+    }
   }
   if (p.checkinBonus !== undefined && p.checkinBonus !== null && p.checkinBonus !== '') {
     const n = Number(p.checkinBonus);
@@ -653,7 +653,7 @@ export function updateWorkbuddyQuota(patch) {
   }
   if (p.remaining !== undefined && p.remaining !== null && p.remaining !== '') {
     const rem = Number(p.remaining);
-    if (Number.isFinite(rem) && rem >= 0) {
+    if (Number.isFinite(rem) && rem >= 0 && typeof next.monthlyBase === 'number' && next.monthlyBase > 0) {
       const monthlyTotal = Math.max(0, wbRound2(next.monthlyBase + next.checkinBonus));
       next.usedBase = Math.max(0, wbRound2(monthlyTotal - rem - next.trackedUsed));
       next.calibrated = true;
