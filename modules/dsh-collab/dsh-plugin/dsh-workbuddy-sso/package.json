@@ -1,0 +1,27 @@
+{
+  "name": "dsh-workbuddy-sso",
+  "version": "1.0.0",
+  "description": "Bidirectional Single-Sign-On (SSO) bridge between WorkBuddy Code CLI (Antigravity) and DeepSeek Harness (@axiaohungry/dsh-llm-workbuddy): one login simultaneously authenticates and refreshes both environments.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-credentials": "*",
+    "@deepseek-ai/dsh-settings": "*"
+  }
+}

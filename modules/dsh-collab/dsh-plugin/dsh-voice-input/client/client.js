@@ -14,6 +14,7 @@ window.__ModuleLoader__.load({
     const NS = "voiceInput";
     const TTS_ROUTE = "/_dsh/voice/tts";
     const STT_ROUTE = "/_dsh/voice/stt";
+    const HIGHLIGHT_NAME = "dsh-voice-preview";
 
     const LS_SHORTCUT = "dsh-voice-input.shortcut";
     const LS_LANG = "dsh-voice-input.lang";
@@ -60,19 +61,22 @@ window.__ModuleLoader__.load({
       voice: lsGet(LS_VOICE) || DEFAULT_VOICE,
     };
 
+    // Antigravity-identical styling:
+    // 1. Circular mic button in bottom-right input toolbar -> turns solid glowing RED (#ef4444) when active.
+    // 2. Live streaming preview text inside Lexical [data-composer-input="true"] renders in light-gray (#9ca3af)
+    //    via ::highlight(dsh-voice-preview) (and empty-base fallback), then turns pure white (#f9fafb) on click-stop!
     const css = `
-.dshvi-mic-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;min-width:28px;padding:0 8px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#a3a8b8);font:inherit;font-size:12px;line-height:1;cursor:pointer;user-select:none;transition:all .15s cubic-bezier(.16,1,.3,1)}
-.dshvi-mic-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.07));color:var(--dsw-alias-label-primary,#f4f4f6);border-color:var(--dsw-alias-border-l2,rgba(255,255,255,.09))}
-.dshvi-mic-btn[data-listening]{color:#f87171;background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.42);animation:dshviPulse 1.25s ease-in-out infinite}
-.dshvi-mic-btn[data-busy]{color:#38bdf8;background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.35)}
-.dshvi-mic-label{font-size:12px;font-weight:500;letter-spacing:-.01em;white-space:nowrap}
-@keyframes dshviPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.32);opacity:1}50%{box-shadow:0 0 0 5px rgba(239,68,68,0);opacity:.78}}
-.dshvi-dock-wrap{display:flex;justify-content:center;width:100%;padding:2px 0}
-.dshvi-dock-pill{display:inline-flex;align-items:center;gap:8px;max-width:92%;padding:4px 12px;border-radius:999px;border:1px solid rgba(56,189,248,.35);background:rgba(15,18,26,.88);backdrop-filter:blur(8px);color:var(--dsw-alias-label-primary,#f4f4f6);font-size:12px;line-height:18px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
-.dshvi-dock-pill[data-error]{border-color:rgba(248,113,113,.45);color:#fca5a5}
-.dshvi-dock-dot{width:7px;height:7px;border-radius:50%;background:#ef4444;flex:none;animation:dshviPulse 1.1s infinite}
-.dshvi-dock-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:480px}
-.dshvi-dock-tag{font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.08);color:var(--dsw-alias-label-tertiary,#9ea1ae);flex:none}
+.dshvi-mic-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#9ca3af);cursor:pointer;user-select:none;flex:none;transition:background .15s cubic-bezier(.16,1,.3,1),color .15s cubic-bezier(.16,1,.3,1),transform .12s ease,box-shadow .15s ease}
+.dshvi-mic-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.08));color:var(--dsw-alias-label-primary,#f9fafb)}
+html body [data-composer-seat] button.dshvi-mic-btn[data-listening="true"]{background:#ef4444 !important;background-color:#ef4444 !important;color:#ffffff !important;box-shadow:0 0 0 3px rgba(239,68,68,.28) !important;animation:dshviRedPulse 1.35s ease-in-out infinite}
+html body [data-composer-seat] button.dshvi-mic-btn[data-listening="true"]:hover{background:#dc2626 !important;background-color:#dc2626 !important;color:#ffffff !important}
+.dshvi-mic-btn[data-busy]{background:rgba(239,68,68,.22);color:#fca5a5}
+@keyframes dshviRedPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.42)}50%{box-shadow:0 0 0 6px rgba(239,68,68,0)}}
+::highlight(dsh-voice-preview){color:rgba(161,168,184,.72);background-color:transparent}
+html[data-dsh-voice-empty-base="true"] [data-composer-seat] [data-composer-input="true"]{color:rgba(161,168,184,.72) !important;caret-color:#ef4444 !important}
+html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="true"]{caret-color:#ef4444 !important}
+.dshvi-err-wrap{display:flex;justify-content:center;width:100%;padding:2px 0}
+.dshvi-err-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;border:1px solid rgba(248,113,113,.45);background:rgba(20,14,16,.9);color:#fca5a5;font-size:12px;line-height:18px}
 .dshvi-tts-btn{width:28px;height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:transparent;border:none;border-radius:28px;justify-content:center;align-items:center;padding:6px;display:inline-flex}
 .dshvi-tts-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
 .dshvi-tts-btn[data-active]{color:var(--dsw-alias-label-primary)}
@@ -90,7 +94,7 @@ window.__ModuleLoader__.load({
 `;
 
     function installStyles() {
-      const tagId = "dsh-voice-input/style";
+      const tagId = "dsh-voice-input/style-v2";
       if (typeof document === "undefined") return () => {};
       if (document.querySelector(`style[data-plugin-css=${JSON.stringify(tagId)}]`) !== null) return () => {};
       const tag = document.createElement("style");
@@ -103,23 +107,20 @@ window.__ModuleLoader__.load({
 
     const zh = {
       "nav.title": "语音输入与朗读",
-      "mic.start": "语音",
-      "mic.stop": "完成",
-      "mic.busy": "转写中",
-      "mic.tooltipStart": "点击开始语音输入（快捷键 {shortcut}）",
-      "mic.tooltipHold": "按住说话，松开上屏（快捷键 {shortcut}）",
-      "mic.tooltipStop": "正在聆听…再次点击或按 {shortcut} 结束",
+      "mic.tooltipStart": "语音输入（{shortcut}）",
+      "mic.tooltipHold": "按住说话（{shortcut}）",
+      "mic.tooltipStop": "点击红色麦克风完成语音输入并转为正文（{shortcut}）",
       "tts.start": "朗读回复",
       "tts.stop": "停止朗读",
       "tts.failed": "朗读失败",
       "settings.shortcutTitle": "全局语音快捷键",
-      "settings.shortcutDesc": "在任意会话窗口直接唤起或结束语音输入（默认 Alt+V，也支持 Ctrl+Shift+Space 等组合键）。",
+      "settings.shortcutDesc": "点击麦克风或按快捷键即进入实时语音模式：边说边在输入框内实时跳出浅灰色预览文字，再次点击红色麦克风立即转为真白正文。",
       "settings.recordPrompt": "请按下快捷键（Esc 取消）…",
       "settings.saved": "已保存并即时生效",
-      "settings.recTitle": "语音识别引擎与语言",
-      "settings.recDesc": "「自动双引擎」优先走 Chrome 毫秒级流式识别（带实时动态字幕），若遇网络受限自动无缝切换至 Windows 本机离线语音转写，零 API Key。",
-      "settings.ttsTitle": "AI 回复朗读（微软 Edge 神经网络音色）",
-      "settings.ttsDesc": "消息下方提供一键神经网络自然语音朗读，无需配置密钥。",
+      "settings.recTitle": "实时流式语音引擎与语言",
+      "settings.recDesc": "默认优先启用 Chrome 本机离线神经流式识别（processLocally = true，毫秒级上屏、零外网依赖），未安装语音包时自动下载并以 Windows 本机流式转写无缝兜底。",
+      "settings.ttsTitle": "AI 回复朗读（神经网络音色）",
+      "settings.ttsDesc": "消息下方提供一键语音朗读。",
       "settings.preview": "试听音色",
       "settings.previewStop": "停止试听",
       "settings.reset": "恢复默认设置",
@@ -127,29 +128,26 @@ window.__ModuleLoader__.load({
 
     const en = {
       "nav.title": "Voice Input & TTS",
-      "mic.start": "Voice",
-      "mic.stop": "Stop",
-      "mic.busy": "Transcribing",
-      "mic.tooltipStart": "Start voice input ({shortcut})",
+      "mic.tooltipStart": "Voice input ({shortcut})",
       "mic.tooltipHold": "Hold to talk ({shortcut})",
-      "mic.tooltipStop": "Listening… click or press {shortcut} to finish",
+      "mic.tooltipStop": "Click red mic to finalize preview text ({shortcut})",
       "tts.start": "Read aloud",
       "tts.stop": "Stop reading",
       "tts.failed": "Read aloud failed",
       "settings.shortcutTitle": "Voice Input Shortcut",
-      "settings.shortcutDesc": "Trigger or stop voice dictation anywhere in DSH (default Alt+V).",
+      "settings.shortcutDesc": "Stream live light-gray preview words directly inside the input box; click the red mic button to solidify into white text.",
       "settings.recordPrompt": "Press shortcut keys (Esc to cancel)…",
       "settings.saved": "Saved",
-      "settings.recTitle": "Speech Engine & Language",
-      "settings.recDesc": "Auto Dual-Engine streams live captions via Chrome SpeechRecognition and falls back to local Windows offline ASR on network errors.",
-      "settings.ttsTitle": "Assistant Read-Aloud (Edge Neural TTS)",
-      "settings.ttsDesc": "Natural neural voice playback under every assistant message.",
+      "settings.recTitle": "On-Device Streaming Speech Engine & Language",
+      "settings.recDesc": "Prioritizes Chrome On-Device SODA streaming recognition (processLocally = true) with local Windows sliding-window fallback.",
+      "settings.ttsTitle": "Assistant Read-Aloud",
+      "settings.ttsDesc": "One-click voice playback under every assistant message.",
       "settings.preview": "Preview Voice",
       "settings.previewStop": "Stop Preview",
       "settings.reset": "Restore Defaults",
     };
 
-    function MicIcon({ size = 15 }) {
+    function MicIcon({ size = 16 }) {
       return jsx("svg", {
         width: size,
         height: size,
@@ -216,9 +214,6 @@ window.__ModuleLoader__.load({
       return parts.join("+");
     }
 
-    /**
-     * Encode Float32 PCM samples into a 16kHz 16-bit mono WAV Blob for local `/_dsh/voice/stt`.
-     */
     function encodeWav16kMono(chunks, inputSampleRate) {
       let totalLen = 0;
       for (const c of chunks) totalLen += c.length;
@@ -258,34 +253,129 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Fallback DOM composer writer in case a slot mount lacks `inputActions.setDraft`.
+     * Apply or clear the light-gray preview styling on the exact range [previewStartOffset .. end]
+     * inside DSH's Lexical `[data-composer-input="true"]` editor without mutating Lexical's DOM tree!
      */
-    function fallbackWriteToDomComposer(text, autoSend) {
-      if (typeof document === "undefined") return false;
-      const ta =
-        document.querySelector('[data-composer-seat] textarea') ||
-        document.querySelector('textarea');
-      if (!ta) return false;
-      const cur = ta.value || "";
-      const sep = cur && !/[\s，。！？、；：,.!?;:]$/.test(cur) ? " " : "";
-      const next = cur + sep + text;
-      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-      if (nativeSetter) nativeSetter.call(ta, next);
-      else ta.value = next;
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-      ta.focus();
-      if (autoSend) {
-        setTimeout(() => {
-          const sendBtn =
-            document.querySelector('[data-composer-seat] button[aria-label*="发送"], [data-composer-seat] button[aria-label*="Send"]');
-          if (sendBtn && !sendBtn.disabled) sendBtn.click();
-        }, 60);
+    function syncPreviewGrayHighlight(active, basePrefixLength) {
+      if (typeof document === "undefined") return;
+      const root = document.documentElement;
+      if (!active) {
+        delete root.dataset.dshVoiceActive;
+        delete root.dataset.dshVoiceEmptyBase;
+        try {
+          if (typeof CSS !== "undefined" && CSS.highlights) {
+            CSS.highlights.delete(HIGHLIGHT_NAME);
+          }
+        } catch {}
+        return;
       }
-      return true;
+
+      root.dataset.dshVoiceActive = "true";
+      if (basePrefixLength === 0) {
+        root.dataset.dshVoiceEmptyBase = "true";
+      } else {
+        delete root.dataset.dshVoiceEmptyBase;
+      }
+
+      // Highlight [basePrefixLength .. end] in light-gray via CSS Custom Highlight API
+      requestAnimationFrame(() => {
+        if (root.dataset.dshVoiceActive !== "true") return;
+        try {
+          if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") return;
+          const editor = document.querySelector('[data-composer-seat] [data-composer-input="true"]');
+          if (!editor) return;
+          const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+          let remaining = basePrefixLength;
+          let startNode = null;
+          let startOffset = 0;
+          let lastNode = null;
+          let lastLen = 0;
+          let node;
+          while ((node = walker.nextNode())) {
+            const len = (node.nodeValue || "").length;
+            lastNode = node;
+            lastLen = len;
+            if (!startNode) {
+              if (remaining <= len) {
+                startNode = node;
+                startOffset = remaining;
+              } else {
+                remaining -= len;
+              }
+            }
+          }
+          if (startNode && lastNode) {
+            const range = document.createRange();
+            range.setStart(startNode, startOffset);
+            range.setEnd(lastNode, lastLen);
+            if (!range.collapsed) {
+              CSS.highlights.set(HIGHLIGHT_NAME, new Highlight(range));
+            } else {
+              CSS.highlights.delete(HIGHLIGHT_NAME);
+            }
+          }
+        } catch {}
+      });
     }
 
-    // ---- Dual-Engine Voice Input Controller ----
-    const MAX_LOCAL_RECORD_SECONDS = 300; // 5 min (~9.6 MB @ 16kHz 16-bit mono, well under 12 MiB cap)
+    function readLiveLexicalOrTextareaDraft() {
+      if (typeof document === "undefined") return "";
+      const editor = document.querySelector('[data-composer-seat] [data-composer-input="true"]');
+      if (editor && editor.isContentEditable) {
+        const raw = editor.innerText || "";
+        return raw === "\n" ? "" : raw.replace(/\n$/, "");
+      }
+      const ta = document.querySelector('[data-composer-seat] textarea') || document.querySelector("textarea");
+      return ta ? ta.value || "" : "";
+    }
+
+    /**
+     * Fallback writer for Lexical contenteditable or textarea if `inputActions.setDraft` is unavailable.
+     */
+    function fallbackWriteLexicalOrTextarea(fullText) {
+      if (typeof document === "undefined") return false;
+      const editor = document.querySelector('[data-composer-seat] [data-composer-input="true"]');
+      if (editor && editor.isContentEditable) {
+        editor.focus({ preventScroll: true });
+        const sel = window.getSelection();
+        if (sel) {
+          const range = document.createRange();
+          range.selectNodeContents(editor);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        editor.dispatchEvent(
+          new InputEvent("beforeinput", {
+            inputType: "deleteContentBackward",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        if (fullText) {
+          editor.dispatchEvent(
+            new InputEvent("beforeinput", {
+              inputType: "insertText",
+              data: fullText,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        }
+        return true;
+      }
+      const ta = document.querySelector('[data-composer-seat] textarea') || document.querySelector("textarea");
+      if (ta) {
+        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
+        if (nativeSetter) nativeSetter.call(ta, fullText);
+        else ta.value = fullText;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      }
+      return false;
+    }
+
+    // ---- Antigravity-Identical Live Preview -> Solidify White Voice Controller ----
+    const MAX_LOCAL_RECORD_SECONDS = 300;
 
     const voiceController = (() => {
       let listening = false;
@@ -294,13 +384,17 @@ window.__ModuleLoader__.load({
       let userStopped = false;
       let recSeq = 0;
       let busy = false;
-      let interim = "";
-      let activeEngine = "";
       let errorMsg = "";
       let recognizer = null;
       let localRec = null;
-      let commitHandler = null;
-      let boundCommitHandler = null;
+
+      // Active composer bridge `{ getDraft, setDraft, submit }`
+      let activeBridge = null;
+      let sessionBridge = null;
+      let baseDraftBeforeVoice = "";
+      let baseSeparator = "";
+      let committedVoiceSegments = "";
+      let liveInterimSegment = "";
       let errorTimer = null;
       const subs = new Set();
 
@@ -322,60 +416,158 @@ window.__ModuleLoader__.load({
         emit();
       }
 
-      function deliverTranscript(text, targetCommit) {
-        const cleaned = String(text || "").trim();
-        if (!cleaned) return;
-        const fn = targetCommit || boundCommitHandler;
-        if (typeof fn === "function") {
-          fn(cleaned, cfg.autoSend);
-        } else if (!boundCommitHandler && typeof commitHandler === "function") {
-          commitHandler(cleaned, cfg.autoSend);
-        } else if (!boundCommitHandler) {
-          fallbackWriteToDomComposer(cleaned, cfg.autoSend);
+      function buildCombinedDraft(voicePart) {
+        if (!voicePart) return baseDraftBeforeVoice;
+        return baseDraftBeforeVoice + baseSeparator + voicePart;
+      }
+
+      function pushLivePreviewToComposer(isStillPreview, allowAutoSend = false) {
+        if (!sessionBridge) {
+          syncPreviewGrayHighlight(false, 0);
+          return;
+        }
+        const spoken = (committedVoiceSegments + liveInterimSegment).trim();
+        const combined = buildCombinedDraft(spoken);
+        const prefixLen = baseDraftBeforeVoice.length + (spoken ? baseSeparator.length : 0);
+
+        if (typeof sessionBridge.setDraft === "function") {
+          sessionBridge.setDraft(combined);
+        }
+
+        if (isStillPreview) {
+          syncPreviewGrayHighlight(true, prefixLen);
+        } else {
+          // Solidify all light-gray preview characters into pure white (#f9fafb)!
+          syncPreviewGrayHighlight(false, 0);
+          if (typeof document !== "undefined") {
+            const editor = document.querySelector('[data-composer-seat] [data-composer-input="true"]');
+            if (editor) editor.focus({ preventScroll: true });
+          }
+          if (allowAutoSend && cfg.autoSend && spoken && typeof sessionBridge.submit === "function") {
+            const targetBridge = sessionBridge;
+            setTimeout(() => {
+              if (activeBridge === targetBridge) {
+                try {
+                  targetBridge.submit();
+                } catch {}
+              }
+            }, 60);
+          }
         }
       }
 
-      async function startLocalWavCapture(reasonTag, mySeq, targetCommit) {
+      /**
+       * Local Sliding-Window Streaming WAV Fallback:
+       * Transcribes accumulated audio every ~1.2s while speaking so light-gray preview words
+       * jump into the input box live even when Web Speech API is unavailable, then commits white on stop!
+       */
+      async function startLocalStreamingCapture(mySeq) {
+        const preservedBrowserPrefix = committedVoiceSegments;
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          starting = false;
-          flashError("当前浏览器未授予麦克风权限（getUserMedia 不可用）");
+          if (mySeq === recSeq) {
+            starting = false;
+            syncPreviewGrayHighlight(false, 0);
+            flashError("当前浏览器未授予麦克风权限");
+          }
           return;
         }
-        starting = true;
-        stopRequestedDuringStart = false;
+        if (mySeq === recSeq) {
+          starting = true;
+          stopRequestedDuringStart = false;
+        }
         let stream = null;
         let actx = null;
         try {
           stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           if (stopRequestedDuringStart || mySeq !== recSeq) {
             stream.getTracks().forEach((t) => t.stop());
-            starting = false;
+            if (mySeq === recSeq) {
+              starting = false;
+              syncPreviewGrayHighlight(false, 0);
+            }
             return;
           }
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           actx = new AudioCtx();
           const sr = actx.sampleRate || 48000;
           const maxSamples = sr * MAX_LOCAL_RECORD_SECONDS;
+          const windowSegmentSamples = sr * 18; // roll 18s segments so uploads stay < 600 KB
           let capturedSamples = 0;
+          let windowSamples = 0;
+          let rolledLocalPrefix = preservedBrowserPrefix;
           const source = actx.createMediaStreamSource(stream);
           const proc = actx.createScriptProcessor(4096, 1, 1);
-          const pcmChunks = [];
+          let pcmChunks = [];
+          let partialInFlight = false;
+
           proc.onaudioprocess = (e) => {
             if (!listening || mySeq !== recSeq) return;
             const ch = new Float32Array(e.inputBuffer.getChannelData(0));
             pcmChunks.push(ch);
             capturedSamples += ch.length;
+            windowSamples += ch.length;
             if (capturedSamples >= maxSamples && localRec) {
               const cur = localRec;
               localRec = null;
-              void cur.stopAndTranscribe();
+              void cur.stopAndFinalize(false);
             }
           };
           source.connect(proc);
           proc.connect(actx.destination);
 
+          const runPartialTranscribe = async (finalizeWhite, allowAutoSend) => {
+            if (mySeq !== recSeq) return;
+            if (pcmChunks.length === 0) {
+              if (finalizeWhite) pushLivePreviewToComposer(false, allowAutoSend);
+              return;
+            }
+            const shouldRollWindow = !finalizeWhite && windowSamples >= windowSegmentSamples;
+            const snapshotChunks = pcmChunks;
+            if (shouldRollWindow) {
+              pcmChunks = [];
+              windowSamples = 0;
+            } else {
+              pcmChunks = pcmChunks.slice();
+            }
+            const wavBlob = encodeWav16kMono(snapshotChunks, sr);
+            const res = await fetch(STT_ROUTE, {
+              method: "POST",
+              headers: {
+                "Content-Type": "audio/wav",
+                "X-Voice-Lang": cfg.lang || "zh-CN",
+              },
+              body: wavBlob,
+            });
+            const body = await res.json().catch(() => ({}));
+            if (mySeq !== recSeq) return;
+            const piece = res.ok && body.ok && typeof body.text === "string" ? body.text.trim() : "";
+            if (shouldRollWindow && piece) {
+              rolledLocalPrefix = (rolledLocalPrefix ? `${rolledLocalPrefix} ` : "") + piece;
+              committedVoiceSegments = rolledLocalPrefix;
+              liveInterimSegment = "";
+              pushLivePreviewToComposer(true, false);
+            } else if (finalizeWhite) {
+              committedVoiceSegments = ((rolledLocalPrefix ? `${rolledLocalPrefix} ` : "") + (piece || liveInterimSegment)).trim();
+              liveInterimSegment = "";
+              pushLivePreviewToComposer(false, allowAutoSend);
+            } else if (piece && listening && !userStopped) {
+              committedVoiceSegments = rolledLocalPrefix;
+              liveInterimSegment = (rolledLocalPrefix ? " " : "") + piece;
+              pushLivePreviewToComposer(true, false);
+            }
+          };
+
+          const partialTimer = setInterval(() => {
+            if (!listening || userStopped || partialInFlight || pcmChunks.length < 6) return;
+            partialInFlight = true;
+            void runPartialTranscribe(false, false).finally(() => {
+              partialInFlight = false;
+            });
+          }, 1250);
+
           localRec = {
             abortNow: () => {
+              clearInterval(partialTimer);
               try {
                 proc.disconnect();
                 source.disconnect();
@@ -383,46 +575,26 @@ window.__ModuleLoader__.load({
                 void actx.close().catch(() => {});
               } catch {}
             },
-            stopAndTranscribe: async () => {
+            stopAndFinalize: async (allowAutoSend = false) => {
+              clearInterval(partialTimer);
               listening = false;
               busy = true;
-              interim = "正在通过本机引擎转写语音…";
               emit();
               try {
                 proc.disconnect();
                 source.disconnect();
                 stream.getTracks().forEach((t) => t.stop());
                 await actx.close().catch(() => {});
-                if (pcmChunks.length === 0) {
-                  busy = false;
-                  interim = "";
-                  emit();
-                  return;
-                }
-                const wavBlob = encodeWav16kMono(pcmChunks, sr);
-                const res = await fetch(STT_ROUTE, {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "audio/wav",
-                    "X-Voice-Lang": cfg.lang || "zh-CN",
-                  },
-                  body: wavBlob,
-                });
-                const body = await res.json().catch(() => ({}));
-                if (!res.ok || !body.ok) {
-                  flashError(body?.error?.message || `本机语音转写失败 (HTTP ${res.status})`);
-                } else if (body.text) {
-                  deliverTranscript(body.text, targetCommit);
-                } else {
-                  flashError("未识别到清晰语音，请靠近麦克风重试");
-                }
-              } catch (err) {
-                flashError(`语音转写异常：${err?.message || err}`);
+                await runPartialTranscribe(true, allowAutoSend);
+              } catch {
+                pushLivePreviewToComposer(false, false);
               } finally {
-                busy = false;
-                interim = "";
-                localRec = null;
-                emit();
+                if (mySeq === recSeq) {
+                  busy = false;
+                  syncPreviewGrayHighlight(false, 0);
+                  localRec = null;
+                  emit();
+                }
               }
             },
           };
@@ -430,14 +602,10 @@ window.__ModuleLoader__.load({
           starting = false;
           listening = true;
           busy = false;
-          activeEngine = reasonTag || "本机离线语音";
           errorMsg = "";
-          interim = "正在录音（说完点击「完成」上屏）…";
+          syncPreviewGrayHighlight(true, baseDraftBeforeVoice.length);
           emit();
         } catch (err) {
-          starting = false;
-          listening = false;
-          busy = false;
           if (stream) {
             try {
               stream.getTracks().forEach((t) => t.stop());
@@ -448,113 +616,227 @@ window.__ModuleLoader__.load({
               await actx.close();
             } catch {}
           }
-          flashError(`麦克风启动失败：${err?.message || err}`);
+          if (mySeq === recSeq) {
+            starting = false;
+            listening = false;
+            busy = false;
+            syncPreviewGrayHighlight(false, 0);
+            flashError(`麦克风启动失败：${err?.message || err}`);
+          }
         }
       }
 
-      function startBrowserStreaming(mySeq, targetCommit) {
+      /**
+       * Primary Engine: Chrome Native On-Device Streaming SODA (`processLocally = true`)
+       * Identical to Antigravity's Electron/Chromium on-device speech engine — 0ms network delay,
+       * streams light-gray preview words into the box as you speak, and turns pure white on red-mic click!
+       */
+      async function startOnDeviceBrowserStreaming(mySeq) {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
-          if (cfg.engine === "auto") {
-            void startLocalWavCapture("本机离线语音", mySeq, targetCommit);
-            return;
-          }
-          flashError("当前浏览器不支持 Web Speech API，请在语音设置切换为「本机离线语音」");
+          await startLocalStreamingCapture(mySeq);
           return;
         }
 
-        const rec = new SR();
-        rec.lang = cfg.lang || "zh-CN";
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.maxAlternatives = 1;
-        recognizer = rec;
+        const targetLang = cfg.lang || "zh-CN";
+        let useProcessLocally = false;
 
-        let switchedToLocal = false;
+        if (typeof SR.available === "function") {
+          try {
+            const avail = await SR.available({ langs: [targetLang], processLocally: true });
+            if (mySeq !== recSeq || userStopped || stopRequestedDuringStart) return;
+            if (avail === "available") {
+              useProcessLocally = true;
+            } else if (avail === "downloadable" && typeof SR.install === "function") {
+              void SR.install({ langs: [targetLang], processLocally: true }).catch(() => {});
+            }
+          } catch {}
+        }
 
-        rec.onresult = (event) => {
-          if (mySeq !== recSeq || userStopped) return;
-          let liveInterim = "";
-          let newlyFinal = "";
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const r = event.results[i];
-            const seg = (r[0] && r[0].transcript) || "";
-            if (r.isFinal) newlyFinal += seg;
-            else liveInterim += seg;
-          }
-          if (newlyFinal.trim()) {
-            deliverTranscript(newlyFinal, targetCommit);
-          }
-          interim = liveInterim.trim();
-          emit();
-        };
-
-        rec.onerror = (ev) => {
-          if (mySeq !== recSeq) return;
-          const code = ev && ev.error ? String(ev.error) : "unknown";
-          if (recognizer === rec) recognizer = null;
-          listening = false;
-          interim = "";
-          if (!userStopped && (code === "network" || code === "service-not-allowed") && cfg.engine === "auto") {
-            switchedToLocal = true;
-            void startLocalWavCapture("本机离线兜底", mySeq, targetCommit);
+        const probeRec = new SR();
+        if (!useProcessLocally || !("processLocally" in probeRec)) {
+          if (cfg.engine === "auto") {
+            await startLocalStreamingCapture(mySeq);
             return;
           }
-          if (!userStopped && code !== "aborted" && code !== "no-speech") {
-            flashError(`语音识别中断 (${code})`);
-          } else {
-            emit();
+          if (mySeq === recSeq) {
+            starting = false;
+            listening = false;
+            syncPreviewGrayHighlight(false, 0);
+            flashError("本机浏览器离线语音包尚未就绪，建议切换为「自动本机流式引擎」");
           }
-        };
-
-        rec.onend = () => {
-          if (mySeq !== recSeq || switchedToLocal) return;
-          if (recognizer === rec) recognizer = null;
-          listening = false;
-          interim = "";
-          emit();
-        };
-
-        try {
-          rec.start();
-          listening = true;
-          busy = false;
-          activeEngine = `流式 · ${rec.lang}`;
-          errorMsg = "";
-          interim = "";
-          emit();
-        } catch (err) {
-          recognizer = null;
-          if (!userStopped && cfg.engine === "auto") {
-            void startLocalWavCapture("本机离线兜底", mySeq, targetCommit);
-          } else {
-            flashError(`启动语音识别失败：${err?.message || err}`);
-          }
+          return;
         }
+
+        const launchInstance = () => {
+          if (mySeq !== recSeq || userStopped) return;
+          const rec = new SR();
+          rec.lang = targetLang;
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.maxAlternatives = 1;
+          if (useProcessLocally && "processLocally" in rec) {
+            rec.processLocally = true;
+          }
+          recognizer = rec;
+
+          let switchedToFallback = false;
+          let gotAnyEvent = false;
+
+          // 3.2s network-hang watchdog ONLY when remote recognition is used (`useProcessLocally === false`)
+          const remoteWatchdog = !useProcessLocally && cfg.engine === "auto"
+            ? setTimeout(() => {
+                if (!gotAnyEvent && listening && !userStopped && recognizer === rec && mySeq === recSeq) {
+                  // Remote Google speech socket is hanging silently — switch seamlessly to local streaming!
+                  switchedToFallback = true;
+                  recognizer = null;
+                  try {
+                    rec.abort();
+                  } catch {}
+                  void startLocalStreamingCapture(mySeq);
+                }
+              }, 3200)
+            : null;
+
+          rec.onaudiostart = () => {
+            // Audio capture confirmed; if remote still produces neither soundstart nor result on network block,
+            // onerror('network') or user speech will trigger.
+          };
+
+          rec.onspeechstart = () => {
+            gotAnyEvent = true;
+            if (remoteWatchdog) clearTimeout(remoteWatchdog);
+          };
+
+          rec.onresult = (event) => {
+            gotAnyEvent = true;
+            if (remoteWatchdog) clearTimeout(remoteWatchdog);
+            if (mySeq !== recSeq || userStopped) return;
+
+            let newlyFinal = "";
+            let currentInterim = "";
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              const r = event.results[i];
+              const seg = (r[0] && r[0].transcript) || "";
+              if (r.isFinal) newlyFinal += seg;
+              else currentInterim += seg;
+            }
+            if (newlyFinal) {
+              committedVoiceSegments += newlyFinal;
+            }
+            liveInterimSegment = currentInterim;
+            // Stream directly into the DSH input box in light-gray preview!
+            pushLivePreviewToComposer(true);
+            emit();
+          };
+
+          rec.onerror = (ev) => {
+            if (remoteWatchdog) clearTimeout(remoteWatchdog);
+            if (mySeq !== recSeq) return;
+            const code = ev && ev.error ? String(ev.error) : "unknown";
+            if (recognizer === rec) recognizer = null;
+
+            if (!userStopped && (code === "network" || code === "service-not-allowed" || code === "language-not-supported") && cfg.engine === "auto") {
+              switchedToFallback = true;
+              void startLocalStreamingCapture(mySeq);
+              return;
+            }
+            if (!userStopped && code === "no-speech") {
+              // Keep voice mode alive while red mic button is active (just like Antigravity!)
+              return;
+            }
+            if (!userStopped && code !== "aborted") {
+              listening = false;
+              syncPreviewGrayHighlight(false, 0);
+              flashError(`语音识别异常 (${code})`);
+            }
+          };
+
+          rec.onend = () => {
+            if (remoteWatchdog) clearTimeout(remoteWatchdog);
+            if (mySeq !== recSeq || switchedToFallback) return;
+            if (!userStopped && listening) {
+              // User paused briefly between sentences while red mic is still active:
+              // lock any pending interim segment into committed preview and seamlessly continue listening!
+              if (liveInterimSegment) {
+                committedVoiceSegments += liveInterimSegment;
+                liveInterimSegment = "";
+                pushLivePreviewToComposer(true);
+              }
+              setTimeout(() => {
+                if (!userStopped && listening && mySeq === recSeq) {
+                  launchInstance();
+                }
+              }, 40);
+              return;
+            }
+            if (recognizer === rec) recognizer = null;
+            listening = false;
+            syncPreviewGrayHighlight(false, 0);
+            emit();
+          };
+
+          try {
+            rec.start();
+            starting = false;
+            listening = true;
+            busy = false;
+            errorMsg = "";
+            syncPreviewGrayHighlight(true, baseDraftBeforeVoice.length);
+            emit();
+          } catch (err) {
+            if (remoteWatchdog) clearTimeout(remoteWatchdog);
+            recognizer = null;
+            if (!userStopped && cfg.engine === "auto") {
+              void startLocalStreamingCapture(mySeq);
+            } else {
+              starting = false;
+              listening = false;
+              syncPreviewGrayHighlight(false, 0);
+              flashError(`启动语音识别失败：${err?.message || err}`);
+            }
+          }
+        };
+
+        launchInstance();
       }
 
       function start() {
         if (listening || busy || starting) return;
         userStopped = false;
+        stopRequestedDuringStart = false;
         const mySeq = ++recSeq;
-        boundCommitHandler = commitHandler;
+        sessionBridge = activeBridge;
+
+        const curDraft =
+          sessionBridge && typeof sessionBridge.getDraft === "function"
+            ? String(sessionBridge.getDraft() || "")
+            : "";
+        baseDraftBeforeVoice = curDraft;
+        baseSeparator = curDraft && !/[\s，。！？、；：,.!?;:]$/.test(curDraft) ? " " : "";
+        committedVoiceSegments = "";
+        liveInterimSegment = "";
+
         if (cfg.engine === "local") {
-          void startLocalWavCapture("本机离线语音", mySeq, boundCommitHandler);
+          void startLocalStreamingCapture(mySeq);
         } else {
-          startBrowserStreaming(mySeq, boundCommitHandler);
+          starting = true;
+          emit();
+          void startOnDeviceBrowserStreaming(mySeq);
         }
       }
 
       function stop() {
         userStopped = true;
         if (starting) {
+          recSeq += 1;
           stopRequestedDuringStart = true;
           starting = false;
         }
         if (localRec) {
           const cur = localRec;
           localRec = null;
-          void cur.stopAndTranscribe();
+          void cur.stopAndFinalize(true);
           return;
         }
         if (recognizer) {
@@ -565,7 +847,10 @@ window.__ModuleLoader__.load({
           } catch {}
         }
         listening = false;
-        interim = "";
+        // Immediately turn ALL light-gray preview words inside the dialog box into pure white (#f9fafb)!
+        committedVoiceSegments = (committedVoiceSegments + liveInterimSegment).trim();
+        liveInterimSegment = "";
+        pushLivePreviewToComposer(false, true);
         emit();
       }
 
@@ -588,8 +873,8 @@ window.__ModuleLoader__.load({
         }
         listening = false;
         busy = false;
-        interim = "";
-        boundCommitHandler = null;
+        syncPreviewGrayHighlight(false, 0);
+        sessionBridge = null;
         if (errorTimer) clearTimeout(errorTimer);
         emit();
       }
@@ -604,20 +889,18 @@ window.__ModuleLoader__.load({
           listening,
           starting,
           busy,
-          interim,
-          activeEngine,
           errorMsg,
         }),
         subscribe: (fn) => {
           subs.add(fn);
           return () => subs.delete(fn);
         },
-        setCommitHandler: (fn) => {
-          if (fn === null && boundCommitHandler === commitHandler) {
-            // Active composer unmounted (conversation switched) — cancel in-flight delivery to prevent cross-session leak!
-            boundCommitHandler = () => {};
+        bindComposerBridge: (bridge) => {
+          if (bridge === null && sessionBridge === activeBridge) {
+            // Active conversation switched — stop capture & cancel any in-flight write to prevent cross-session leak!
+            dispose();
           }
-          commitHandler = fn;
+          activeBridge = bridge;
         },
         start,
         stop,
@@ -626,12 +909,13 @@ window.__ModuleLoader__.load({
       };
     })();
 
-    // ---- Edge Neural TTS Controller ----
+    // ---- Edge Neural / Local TTS Controller ----
     const ttsController = (() => {
       let audio = null;
       let objectUrl = null;
       let abortCtrl = null;
       let playSeq = 0;
+      let activeOwner = null;
       let state = "idle";
       const subs = new Set();
       function emit() {
@@ -641,8 +925,9 @@ window.__ModuleLoader__.load({
           } catch {}
         }
       }
-      function setState(next) {
+      function setState(next, owner = activeOwner) {
         state = next;
+        activeOwner = next === "idle" ? null : owner;
         emit();
       }
       function cleanupResources() {
@@ -668,16 +953,16 @@ window.__ModuleLoader__.load({
       function stop() {
         playSeq += 1;
         cleanupResources();
-        setState("idle");
+        setState("idle", null);
       }
-      async function play(text, voiceOverride) {
+      async function play(text, voiceOverride, ownerId = "default") {
         stop();
         const mySeq = ++playSeq;
         const v = voiceOverride || cfg.voice || DEFAULT_VOICE;
         if (!text || !String(text).trim()) return;
         const ctrl = new AbortController();
         abortCtrl = ctrl;
-        setState("loading");
+        setState("loading", ownerId);
         let nextUrl = null;
         try {
           const res = await fetch(TTS_ROUTE, {
@@ -689,7 +974,7 @@ window.__ModuleLoader__.load({
           if (mySeq !== playSeq) return;
           if (!res.ok) {
             cleanupResources();
-            setState("error");
+            setState("error", ownerId);
             return;
           }
           const blob = await res.blob();
@@ -704,7 +989,7 @@ window.__ModuleLoader__.load({
           nextAudio.onerror = () => {
             if (mySeq === playSeq) {
               cleanupResources();
-              setState("error");
+              setState("error", ownerId);
             }
           };
           await nextAudio.play();
@@ -715,7 +1000,7 @@ window.__ModuleLoader__.load({
             } catch {}
             return;
           }
-          setState("playing");
+          setState("playing", ownerId);
         } catch (err) {
           if (nextUrl && objectUrl !== nextUrl) {
             try {
@@ -724,18 +1009,21 @@ window.__ModuleLoader__.load({
           }
           if (mySeq === playSeq) {
             cleanupResources();
-            if (err && err.name === "AbortError") setState("idle");
-            else setState("error");
+            if (err && err.name === "AbortError") setState("idle", null);
+            else setState("error", ownerId);
           }
         }
       }
-      function toggle(text, voiceOverride) {
-        if (state === "playing" || state === "loading") stop();
-        else void play(text, voiceOverride);
+      function toggle(text, voiceOverride, ownerId = "default") {
+        if ((state === "playing" || state === "loading") && activeOwner === ownerId) stop();
+        else void play(text, voiceOverride, ownerId);
       }
       return {
         get state() {
           return state;
+        },
+        get activeOwner() {
+          return activeOwner;
         },
         subscribe: (fn) => {
           subs.add(fn);
@@ -747,40 +1035,66 @@ window.__ModuleLoader__.load({
       };
     })();
 
-    // ---- 1. Composer Toolbar Microphone Button (`conversation.input.left`) ----
+    // ---- 1. Antigravity-Style Bottom-Right Circular Red/Idle Mic Button (`conversation.input.right`) ----
     function VoiceMicButton(props) {
-      const input = props.input;
+      const subscribedInput = typeof props.useInput === "function" ? props.useInput((v) => v) : undefined;
+      const input = subscribedInput ?? props.input;
       const inputActions = props.inputActions;
       const t = props.t;
 
       const [snap, setSnap] = react.useState(() => voiceController.getSnapshot());
-      const draftRef = react.useRef(input && typeof input.draft === "string" ? input.draft : "");
-      draftRef.current = input && typeof input.draft === "string" ? input.draft : "";
+      const hasReactiveDraft = !!(input && typeof input.draft === "string");
+      const draftRef = react.useRef(hasReactiveDraft ? input.draft : "");
+      if (hasReactiveDraft) {
+        draftRef.current = input.draft;
+      }
 
       react.useEffect(() => voiceController.subscribe(() => setSnap(voiceController.getSnapshot())), []);
 
-      react.useEffect(() => {
-        const handler = (spokenText, autoSend) => {
-          const cur = draftRef.current || "";
-          const sep = cur && !/[\s，。！？、；：,.!?;:]$/.test(cur) ? " " : "";
-          const next = cur + sep + spokenText;
-          if (inputActions && typeof inputActions.setDraft === "function") {
-            draftRef.current = next;
-            inputActions.setDraft(next);
-            if (autoSend && typeof inputActions.submit === "function") {
-              setTimeout(() => {
-                try {
-                  inputActions.submit();
-                } catch {}
-              }, 60);
+      const btnRef = react.useRef(null);
+      const isRecording = snap.listening || snap.starting;
+
+      react.useLayoutEffect(() => {
+        const el = btnRef.current;
+        if (!el) return;
+        if (isRecording) {
+          el.style.setProperty("background", "#ef4444", "important");
+          el.style.setProperty("background-color", "#ef4444", "important");
+          el.style.setProperty("color", "#ffffff", "important");
+          el.style.setProperty("box-shadow", "0 0 0 3px rgba(239, 68, 68, 0.28)", "important");
+        } else {
+          el.style.removeProperty("background");
+          el.style.removeProperty("background-color");
+          el.style.removeProperty("color");
+          el.style.removeProperty("box-shadow");
+        }
+      }, [isRecording]);
+
+      react.useLayoutEffect(() => {
+        const bridge = {
+          getDraft: () => (hasReactiveDraft ? draftRef.current || "" : readLiveLexicalOrTextareaDraft()),
+          setDraft: (nextText) => {
+            draftRef.current = nextText;
+            if (inputActions && typeof inputActions.setDraft === "function") {
+              inputActions.setDraft(nextText);
+            } else {
+              fallbackWriteLexicalOrTextarea(nextText);
             }
-          } else {
-            fallbackWriteToDomComposer(spokenText, autoSend);
-          }
+          },
+          submit: () => {
+            if (inputActions && typeof inputActions.submit === "function") {
+              inputActions.submit();
+            }
+          },
         };
-        voiceController.setCommitHandler(handler);
-        return () => voiceController.setCommitHandler(null);
-      }, [inputActions]);
+        voiceController.bindComposerBridge(bridge);
+        return () => voiceController.bindComposerBridge(null);
+      }, [inputActions, hasReactiveDraft]);
+
+      const onMouseDown = react.useCallback((e) => {
+        // Keep focus inside Lexical editor so preview selection & caret never jump
+        e.preventDefault();
+      }, []);
 
       const onPointerDown = react.useCallback((e) => {
         if (cfg.mode !== "hold") return;
@@ -800,71 +1114,44 @@ window.__ModuleLoader__.load({
       }, []);
 
       const shortcut = cfg.shortcut || DEFAULT_SHORTCUT;
-      const tooltipText = snap.listening
+      const tooltipText = isRecording
         ? t("mic.tooltipStop").replace("{shortcut}", shortcut)
         : (cfg.mode === "hold" ? t("mic.tooltipHold") : t("mic.tooltipStart")).replace("{shortcut}", shortcut);
-      const btnText = snap.busy ? t("mic.busy") : snap.listening ? t("mic.stop") : t("mic.start");
 
       return jsx(primitives.Tooltip, {
         label: tooltipText,
         side: "top",
-        children: jsxs("button", {
+        children: jsx("button", {
+          ref: btnRef,
           type: "button",
           className: "dshvi-mic-btn",
           "data-voice-mic-button": "true",
-          "data-listening": snap.listening || undefined,
-          "data-busy": snap.busy || undefined,
+          "data-listening": isRecording ? "true" : undefined,
+          "data-busy": snap.busy ? "true" : undefined,
           "aria-label": tooltipText,
-          "aria-pressed": snap.listening,
+          "aria-pressed": isRecording,
           disabled: snap.busy,
+          onMouseDown,
           onPointerDown,
           onPointerUp,
           onPointerLeave: onPointerUp,
           onPointerCancel: onPointerUp,
           onClick,
-          children: [
-            jsx(MicIcon, { size: 15 }),
-            jsx("span", { className: "dshvi-mic-label", children: btnText }),
-          ],
+          children: jsx(MicIcon, { size: 16 }),
         }),
       });
     }
 
-    // ---- 2. Live Interim Caption Banner (`conversation.input.dock`) ----
-    function VoiceLiveCaptionDock() {
+    // ---- 2. Minimal Error-Only Notice (`conversation.input.dock` — completely invisible during normal dictation!) ----
+    function VoiceErrorNoticeDock() {
       const [snap, setSnap] = react.useState(() => voiceController.getSnapshot());
       react.useEffect(() => voiceController.subscribe(() => setSnap(voiceController.getSnapshot())), []);
-
-      if (!snap.listening && !snap.busy && !snap.errorMsg) return null;
-
-      if (snap.errorMsg) {
-        return jsx("div", {
-          className: "dshvi-dock-wrap",
-          children: jsxs("div", {
-            className: "dshvi-dock-pill",
-            "data-error": "true",
-            children: [
-              jsx("span", { children: "⚠" }),
-              jsx("span", { className: "dshvi-dock-text", children: snap.errorMsg }),
-            ],
-          }),
-        });
-      }
-
+      if (!snap.errorMsg) return null;
       return jsx("div", {
-        className: "dshvi-dock-wrap",
+        className: "dshvi-err-wrap",
         children: jsxs("div", {
-          className: "dshvi-dock-pill",
-          children: [
-            jsx("span", { className: "dshvi-dock-dot" }),
-            jsx("span", {
-              className: "dshvi-dock-text",
-              children: snap.interim || (snap.busy ? "正在转写语音…" : "正在聆听，请直接说话…"),
-            }),
-            snap.activeEngine
-              ? jsx("span", { className: "dshvi-dock-tag", children: snap.activeEngine })
-              : null,
-          ],
+          className: "dshvi-err-pill",
+          children: [jsx("span", { children: "⚠" }), jsx("span", { children: snap.errorMsg })],
         }),
       });
     }
@@ -874,6 +1161,7 @@ window.__ModuleLoader__.load({
       const messageId = props.messageId;
       const useSession = props.useSession;
       const t = props.t;
+      const ownerId = `msg:${messageId || "unknown"}`;
 
       const text = useSession((snapshot) => {
         if (!snapshot || !Array.isArray(snapshot.nodes)) return "";
@@ -885,11 +1173,19 @@ window.__ModuleLoader__.load({
           .join("\n");
       });
 
-      const [ttsState, setTtsState] = react.useState(ttsController.state);
-      react.useEffect(() => ttsController.subscribe(() => setTtsState(ttsController.state)), []);
+      const [ttsSnap, setTtsSnap] = react.useState(() => ({
+        state: ttsController.state,
+        owner: ttsController.activeOwner,
+      }));
+      react.useEffect(
+        () => ttsController.subscribe(() => setTtsSnap({ state: ttsController.state, owner: ttsController.activeOwner })),
+        []
+      );
 
-      const speaking = ttsState === "playing" || ttsState === "loading";
-      const label = speaking ? t("tts.stop") : ttsState === "error" ? t("tts.failed") : t("tts.start");
+      const isMine = ttsSnap.owner === ownerId;
+      const speaking = isMine && (ttsSnap.state === "playing" || ttsSnap.state === "loading");
+      const failed = isMine && ttsSnap.state === "error";
+      const label = speaking ? t("tts.stop") : failed ? t("tts.failed") : t("tts.start");
 
       return jsx(primitives.Tooltip, {
         label,
@@ -901,7 +1197,7 @@ window.__ModuleLoader__.load({
           "aria-pressed": speaking,
           "data-active": speaking || undefined,
           disabled: !text,
-          onClick: () => ttsController.toggle(text),
+          onClick: () => ttsController.toggle(text, undefined, ownerId),
           children: speaking
             ? jsx(primitives.IconStopFill16, { size: 16 })
             : jsx(primitives.IconPlayOutline16, { size: 16 }),
@@ -909,20 +1205,21 @@ window.__ModuleLoader__.load({
       });
     }
 
-      // 4. Settings Panel (`settings.section`)
+    // ---- 4. Settings Panel (`settings.section`) ----
     function VoiceSettingsSection(props) {
       const { t, setRecordingShortcut } = props;
       const [localCfg, setLocalCfg] = react.useState(() => ({ ...cfg }));
       const [recording, setRecording] = react.useState(false);
       const [saved, setSaved] = react.useState(false);
-      const [ttsState, setTtsState] = react.useState(ttsController.state);
+      const [ttsSnap, setTtsSnap] = react.useState(() => ({
+        state: ttsController.state,
+        owner: ttsController.activeOwner,
+      }));
 
-      react.useEffect(() => ttsController.subscribe(() => setTtsState(ttsController.state)), []);
-
-      const flashSaved = () => {
-        setSaved(true);
-        setTimeout(() => setSaved(false), 1800);
-      };
+      react.useEffect(
+        () => ttsController.subscribe(() => setTtsSnap({ state: ttsController.state, owner: ttsController.activeOwner })),
+        []
+      );
 
       const updateField = (key, value, lsKey) => {
         cfg = { ...cfg, [key]: value };
@@ -932,8 +1229,14 @@ window.__ModuleLoader__.load({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ [key]: value }),
-        }).catch(() => {});
-        flashSaved();
+        })
+          .then((r) => {
+            if (r.ok) {
+              setSaved(true);
+              setTimeout(() => setSaved(false), 1800);
+            }
+          })
+          .catch(() => {});
       };
 
       react.useEffect(() => {
@@ -960,7 +1263,8 @@ window.__ModuleLoader__.load({
         };
       }, [recording]);
 
-      const previewing = ttsState === "playing" || ttsState === "loading";
+      const previewing =
+        ttsSnap.owner === "settings-preview" && (ttsSnap.state === "playing" || ttsSnap.state === "loading");
 
       return jsxs("div", {
         className: "dshvi-settings",
@@ -985,8 +1289,8 @@ window.__ModuleLoader__.load({
                     value: localCfg.mode,
                     onChange: (e) => updateField("mode", e.target.value, LS_MODE),
                     children: [
-                      jsx("option", { value: "click", children: "点击切换（点一下说，再点结束）" }, "click"),
-                      jsx("option", { value: "hold", children: "按住说话（松开自动上屏）" }, "hold"),
+                      jsx("option", { value: "click", children: "点击切换（边说边浅灰预览，点红色麦克风转真白）" }, "click"),
+                      jsx("option", { value: "hold", children: "按住说话（松开立即转真白）" }, "hold"),
                     ],
                   }),
                   saved ? jsx("span", { className: "dshvi-saved", children: t("settings.saved") }) : null,
@@ -1007,9 +1311,9 @@ window.__ModuleLoader__.load({
                     value: localCfg.engine,
                     onChange: (e) => updateField("engine", e.target.value, LS_ENGINE),
                     children: [
-                      jsx("option", { value: "auto", children: "自动双引擎（流式优先 + 本机离线兜底）" }, "auto"),
-                      jsx("option", { value: "browser", children: "仅浏览器流式识别（Web Speech API）" }, "browser"),
-                      jsx("option", { value: "local", children: "仅 Windows 本机离线语音识别" }, "local"),
+                      jsx("option", { value: "auto", children: "自动本机流式引擎（Chrome 离线 SODA + Windows 流式兜底）" }, "auto"),
+                      jsx("option", { value: "browser", children: "仅浏览器本机流式识别" }, "browser"),
+                      jsx("option", { value: "local", children: "仅 Windows 离线流式识别" }, "local"),
                     ],
                   }),
                   jsx("select", {
@@ -1029,7 +1333,7 @@ window.__ModuleLoader__.load({
                         checked: !!localCfg.autoSend,
                         onChange: (e) => updateField("autoSend", e.target.checked, LS_AUTOSEND),
                       }),
-                      jsx("span", { children: "识别上屏后自动发送" }),
+                      jsx("span", { children: "点红色麦克风确认后自动发送" }),
                     ],
                   }),
                 ],
@@ -1056,9 +1360,10 @@ window.__ModuleLoader__.load({
                     onClick: () =>
                       ttsController.toggle(
                         localCfg.voice.startsWith("en-")
-                          ? "Hello! DeepSeek Harness voice input and neural TTS are ready."
-                          : "你好，DeepSeek Harness 实时语音输入与神经网络朗读已就绪。",
-                        localCfg.voice
+                          ? "Hello! Real-time inline voice preview is ready."
+                          : "你好，实时浅灰预览与红麦确认语音模式已就绪。",
+                        localCfg.voice,
+                        "settings-preview"
                       ),
                     children: previewing ? t("settings.previewStop") : t("settings.preview"),
                   }),
@@ -1106,6 +1411,18 @@ window.__ModuleLoader__.load({
             }
           })
           .catch(() => {});
+
+        // Proactively warm Chrome On-Device Speech Pack (`zh-CN` & `en-US`) if downloadable
+        try {
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (SR && typeof SR.available === "function" && typeof SR.install === "function") {
+            SR.available({ langs: ["zh-CN"], processLocally: true })
+              .then((st) => {
+                if (st === "downloadable") void SR.install({ langs: ["zh-CN"], processLocally: true }).catch(() => {});
+              })
+              .catch(() => {});
+          }
+        } catch {}
 
         let activeHoldPrimaryKey = "";
 
@@ -1159,15 +1476,15 @@ window.__ModuleLoader__.load({
           voiceController.dispose();
           ttsController.stop();
         };
-      }, "dsh-voice-input: shortcut");
+      }, "dsh-voice-input: lifecycle");
 
-      // 1. Composer toolbar mic button (left of model selector / beside access mode)
-      ctx.slots.inject("conversation.input.left", () => {
+      // 1. Antigravity-position Circular Mic Button in bottom-right composer bar (`conversation.input.right`)
+      ctx.slots.inject("conversation.input.right", () => {
         const dispose = ctx.slots.register(
           {
-            name: "conversation.input.left",
+            name: "conversation.input.right",
             id: "dsh-voice-mic",
-            order: 95,
+            order: 6,
             inject: () => ({ t }),
           },
           VoiceMicButton
@@ -1175,15 +1492,15 @@ window.__ModuleLoader__.load({
         return () => dispose();
       });
 
-      // 2. Live interim speech caption dock above input bar while actively speaking
+      // 2. Error-only notice dock (completely hidden during normal dictation)
       ctx.slots.inject("conversation.input.dock", () => {
         const dispose = ctx.slots.register(
           {
             name: "conversation.input.dock",
-            id: "dsh-voice-caption",
+            id: "dsh-voice-error-dock",
             order: 15,
           },
-          VoiceLiveCaptionDock
+          VoiceErrorNoticeDock
         );
         return () => dispose();
       });
