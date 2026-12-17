@@ -49,6 +49,7 @@
     models: { workbuddy: [], codex: [], external: [], meta: {} },
     quotaSnapshot: null,
     externalProviders: null,
+    sharedPlugins: null,
     defaultCwd: '',
 
     layout: 'single', // 'single' | 'split' | 'pure'
@@ -1780,7 +1781,42 @@
           .join('')}</div>` +
       `</div>`;
 
-    container.innerHTML = `${wsCard}${wbCard}${personaCard}`;
+    // Card 2.5: Shared Antigravity Plugins (MCP & Skills Bridge)
+    const sp = state.sharedPlugins || {};
+    const sharedList = Array.isArray(sp.sharedMeta) ? sp.sharedMeta : [];
+    const hostOnlyList = Array.isArray(sp.hostOnlyPlugins) ? sp.hostOnlyPlugins : [];
+    const sharedPluginsCard =
+      `<div class="card">` +
+        `<div class="card-head">` +
+          `<span class="card-title">共享 Antigravity 插件</span>` +
+          `<button type="button" class="btn-secondary-sm" data-sync-plugins="1">${ICONS.refresh}<span>同步插件</span></button>` +
+        `</div>` +
+        `<div class="card-sub">除「纯问答」外，所有沙箱模式均自动挂载以下共享 MCP 插件与 ${Number(sp.skillsCount || 0)} 项本机 Skills（并自动同步至 <code>~/.codebuddy/mcp.json</code>）：</div>` +
+        `<div style="display:flex;flex-direction:column;gap:5px;margin-top:6px">` +
+          sharedList
+            .map(
+              (m) =>
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:rgba(255,255,255,0.025);border:1px solid var(--border-subtle);font-size:11.5px">` +
+                  `<span style="color:var(--ink-1);font-weight:500">${esc(m.label || m.name)}</span>` +
+                  `<span class="sandbox-tag ro">${esc(m.name)}</span>` +
+                `</div>`
+            )
+            .join('') +
+          (hostOnlyList.length > 0
+            ? hostOnlyList
+                .map(
+                  (h) =>
+                    `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:rgba(245,158,11,0.05);border:1px solid rgba(245,158,11,0.18);font-size:11px">` +
+                      `<span style="color:var(--ink-2)">${esc(h.name)} · ${esc(h.reason || '仅 Antigravity 宿主可用')}</span>` +
+                      `<span class="sandbox-tag rw">宿主托管</span>` +
+                    `</div>`
+                )
+                .join('')
+            : '') +
+        `</div>` +
+      `</div>`;
+
+    container.innerHTML = `${wsCard}${sharedPluginsCard}${wbCard}${personaCard}`;
   }
 
   // --------------------------------------------------------------------------
@@ -2841,6 +2877,21 @@
         return;
       }
 
+      // Re-sync Shared Antigravity Plugins
+      if (target.closest('[data-sync-plugins]')) {
+        try {
+          const res = await api('/api/plugins/sync', { method: 'POST', body: {} });
+          if (res.sharedPlugins) {
+            state.sharedPlugins = res.sharedPlugins;
+            renderDrawer();
+          }
+          showToast(`已同步 ${res.sharedPlugins?.sharedServerNames?.length || 0} 个共享 MCP 与 ${res.sharedPlugins?.skillsCount || 0} 项 Skills`, 'ok');
+        } catch (err) {
+          showToast(`插件同步失败：${err.message}`, 'err');
+        }
+        return;
+      }
+
       // Persona Modes Manager
       if (target.closest('[data-new-persona]')) {
         openPersonaModal(null);
@@ -3028,6 +3079,7 @@
       state.models = data.models || { workbuddy: [], codex: [], external: [], meta: {} };
       state.quotaSnapshot = data.quotaSnapshot || null;
       state.externalProviders = data.externalProviders || null;
+      state.sharedPlugins = data.sharedPlugins || null;
       state.defaultCwd = data.defaultCwd || '';
 
       // Restore any in-flight active runs into live stream buffers

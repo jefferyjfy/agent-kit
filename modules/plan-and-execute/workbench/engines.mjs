@@ -34,6 +34,11 @@ import {
 } from '../bin/usage_aggregator.mjs';
 import { stripCotTags, parseModelRef } from '../bin/parallel_chat.mjs';
 import { readSafeAttachmentFile } from './sandbox.mjs';
+import {
+  syncSharedPluginsForWorkbuddy,
+  buildAllowedMcpToolPatterns,
+  buildSharedPluginsSystemGuidance,
+} from './shared_plugins.mjs';
 
 const ALLOWED_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
 const WORKBUDDY_ALLOWED_EFFORTS = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -566,7 +571,21 @@ function resolveCodexBinary() {
 // ============================================================================
 
 function extractWorkbuddyCredit(allEvents, resultEv) {
-  // 1. Primary source (matches parallel_chat.mjs): sum providerData.rawUsage.credit across events
+  // 0. stream-json authoritative turn usage (`_meta["codebuddy.ai/turnUsage"].total.credits`)
+  if (resultEv && typeof resultEv === 'object') {
+    const turnCred = resultEv._meta?.['codebuddy.ai/turnUsage']?.total?.credits;
+    if (typeof turnCred === 'number' && Number.isFinite(turnCred) && turnCred > 0) {
+      return Math.round(turnCred * 1000) / 1000;
+    }
+  }
+  for (let i = allEvents.length - 1; i >= 0; i--) {
+    const turnCred = allEvents[i]?._meta?.['codebuddy.ai/turnUsage']?.total?.credits;
+    if (typeof turnCred === 'number' && Number.isFinite(turnCred) && turnCred > 0) {
+      return Math.round(turnCred * 1000) / 1000;
+    }
+  }
+
+  // 1. Secondary source (matches parallel_chat.mjs): sum providerData.rawUsage.credit across events
   let sum = 0;
   let found = false;
   for (const ev of allEvents) {
@@ -660,20 +679,42 @@ async function streamWorkbuddyTurn({
     wbEffort,
   ];
 
+  let sharedSync = null;
   if (sandboxMode === 'pure_llm') {
     args.push('--tools', '', '--permission-mode', 'dontAsk');
-  } else if (sandboxMode === 'read_only') {
-    args.push('--tools', 'Read,Glob,Grep,WebSearch,WebFetch', '--permission-mode', 'dontAsk');
   } else {
-    // workspace_write / git_worktree
-    args.push('--tools', 'default', '--permission-mode', 'acceptEdits');
+    sharedSync = syncSharedPluginsForWorkbuddy({ writeGlobalCodebuddy: true });
+    if (sandboxMode === 'read_only') {
+      // IMPORTANT: Do NOT pass `--tools Read,Glob,...` because CodeBuddy's `--tools`
+      // whitelist strips out all MCP servers (`mcp__*`). Use `--disallowedTools` to
+      // enforce filesystem/shell read-only safety while `--permission-mode bypassPermissions`
+      // allows deferred MCP execution (`DeferExecuteTool`) in headless mode!
+      args.push(
+        '--disallowedTools',
+        'Write,Edit,Bash,PowerShell,NotebookEdit',
+        '--permission-mode',
+        'bypassPermissions'
+      );
+    } else {
+      // workspace_write / git_worktree
+      args.push('--permission-mode', 'bypassPermissions');
+    }
+    if (sharedSync?.mcpConfigPath && sharedSync.sharedServerNames?.length > 0) {
+      args.push('--mcp-config', sharedSync.mcpConfigPath);
+      const allowedMcp = buildAllowedMcpToolPatterns(sharedSync.sharedServerNames);
+      if (allowedMcp.length > 0) {
+        args.push('--allowedTools', allowedMcp.join(','));
+      }
+    }
   }
 
   if (canResume) {
     args.push('--resume', nativeId);
   }
 
-  const sysPrompt = buildPersonaSystemPrompt(personaPrompt, workDir, { includeAntiCot: true });
+  const baseSysPrompt = buildPersonaSystemPrompt(personaPrompt, workDir, { includeAntiCot: true });
+  const sharedGuidance = sharedSync ? buildSharedPluginsSystemGuidance(sharedSync) : '';
+  const sysPrompt = [baseSysPrompt, sharedGuidance].filter(Boolean).join('\n\n');
   if (sysPrompt) {
     args.push('--append-system-prompt', sysPrompt);
   }

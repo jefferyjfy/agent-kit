@@ -34,6 +34,7 @@ import {
   WORKTREES_ROOT,
 } from './sandbox.mjs';
 import { buildModelCatalogSnapshot, streamTurn } from './engines.mjs';
+import { syncSharedPluginsForWorkbuddy } from './shared_plugins.mjs';
 import {
   getExternalProvidersPublic,
   updateWorkbuddyQuota,
@@ -1423,6 +1424,7 @@ async function handleRequest(req, res) {
       const models = buildModelCatalogSnapshot();
       const quotaSnapshot = await getUsageSnapshotSmart({ forceRefresh });
       const externalProviders = getExternalProvidersPublic();
+      const sharedPlugins = syncSharedPluginsForWorkbuddy({ writeGlobalCodebuddy: true });
       sendJson(res, 200, {
         ok: true,
         sessions,
@@ -1430,9 +1432,18 @@ async function handleRequest(req, res) {
         models,
         quotaSnapshot,
         externalProviders,
+        sharedPlugins,
         defaultCwd: getDefaultCwd(),
         worktreesRoot: WORKTREES_ROOT,
       });
+      return;
+    }
+
+    // 4.2b Re-sync shared Antigravity plugins -> WorkBuddy
+    if (method === 'POST' && pathname === '/api/plugins/sync') {
+      const sharedPlugins = syncSharedPluginsForWorkbuddy({ writeGlobalCodebuddy: true });
+      broadcast('plugins_updated', { sharedPlugins });
+      sendJson(res, 200, { ok: true, sharedPlugins });
       return;
     }
 
