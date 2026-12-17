@@ -1,6 +1,6 @@
 # Antigravity × Native DeepSeek Harness (DSH) Superset & CoT-Firewall Rule (`dsh-collab`)
 
-You have access to `dsh-collab_dsh-bridge` (`dsh_launch`, `dsh_status`, `dsh_models`, `dsh_ask`, `dsh_reply`, `dsh_sync`, `dsh_list_authorized_results`, `dsh_read_authorized_result`), which integrates the user's **authentic local DeepSeek Harness (`@deepseek-ai/dsh`, `127.0.0.1:3080`)** directly as an Antigravity superset plugin.
+You have access to `dsh-collab_dsh-bridge` (`dsh_launch`, `dsh_status`, `dsh_models`, `dsh_ask`, `dsh_reply`, `dsh_sync`, `dsh_list_authorized_results`, `dsh_read_authorized_result`, `dsh_model_profiles`), which integrates the user's **authentic local DeepSeek Harness (`@deepseek-ai/dsh`, `127.0.0.1:3080`)** directly as an Antigravity superset plugin.
 
 ## 1. Real-Time One-Way Workspace/Memory Containment (`Antigravity ⊆ DSH`) & Mutual CoT Hiding
 

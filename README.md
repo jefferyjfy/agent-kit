@@ -64,6 +64,8 @@ node install.mjs --uninstall --target pi
 | **`chrome-zero-popup`** | MCP + Skill + Vault | Antigravity, Codex, Pi, Claude, Cursor | Bundled | Zero-popup desktop Chrome control via official Chrome Web Store Playwright Extension + local ACL-locked vault (survives daily PC reboots) |
 | **`overleaf-bridge-mcp`** | MCP + MV3 Ext + Skill | Antigravity, Codex, Pi, Claude, Cursor | [overleaf-bridge-mcp](https://github.com/jefferyjfy/overleaf-bridge-mcp) | Read, diff-edit, recompile, and read logs directly in signed-in Overleaf browser tabs |
 | **`codex-collab`** | MCP + Skill + Rules | Antigravity, Claude, Pi, Cursor | [codex-guard-mcp](https://github.com/jefferyjfy/codex-guard-mcp) | Real-time Codex Plus collaboration enforcing Triple-Lock zero-API-billing & 98% subscription circuit breaker |
+| **`workbuddy-collab`** | MCP + Skill + Rules | Antigravity, Codex, Pi, Claude, Cursor | Bundled | Official WorkBuddy Code CLI background bridge (`stdin` fast-path, live credit ledger & deterministic CoT isolation) |
+| **`dsh-collab`** | Plugin + MCP + DSH Bundles | Antigravity, DSH | Bundled | 1-click Native DeepSeek Harness superset bridge: real-time one-way workspace/conversation mirror (`Antigravity -> DSH`), mutual CoT firewall, authorized result handoff, and Per-Model Forced Plugin & Skill Library (`dsh-model-skill-router`) |
 | **`plan-and-execute`** | Plugin + MCP + HUD | Antigravity, Codex, Pi, Claude | Bundled | Top-right live strikethrough Todo HUD, Models & Usage MCP App, Tri-Model Quota HUD, and isolated sub-agent slot pool |
 | **`subagent-orchestrator`** | Plugin + Agents + Flows | Antigravity, Codex, Pi, Claude | Bundled | Tri-Model Orchestra specialist crew (`crew-scout`, `crew-builder`, `crew-verifier`, `crew-critic`) & Python flows |
 | **`invariant-guard`** | PreToolUse Hook | Antigravity, Claude | [invariant-guard](https://github.com/jefferyjfy/invariant-guard) | Deterministic PreToolUse hook that hard-blocks regressions against locked requirements (`INVARIANTS.json`) |
@@ -94,6 +96,10 @@ git add -A && git commit -m "feat: update modules" && git push
 - Every `git commit` triggers `.githooks/pre-commit` -> `node scripts/sanitize_audit.mjs --staged`.
 - GitHub Actions runs `sanitize_audit.mjs --all` and `test_e2e.mjs` across **Windows, Ubuntu, and macOS** on every push.
 - Local secrets live strictly in `~/.agent-vault/` (POSIX `0600` / Windows `icacls` current-user-only) and are never written into `mcp_config.json` or Git.
+
+## Acknowledgments & Third-Party Ecosystem Integration
+
+- **`dsh-model-skill-router`** (`modules/dsh-collab/dsh-plugin/dsh-model-skill-router`) integrates dynamically with locally installed **[无限N代 (`dsh-infinite-gen-n`)](https://github.com/Minglink/dsh-infinite-gen-n)** · Author: **Minglink** (无限一代至四代原作者) · Forum: [https://openorigin.link/](https://openorigin.link/) (open-source non-commercial research engine; installed locally in `~/.dsh/plugins/dsh-infinite-gen-n` under its original license, not redistributed in this repository).
 
 ---
 

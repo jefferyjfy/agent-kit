@@ -188,48 +188,81 @@ export function repairDshWebProfile() {
     changed = true;
   }
 
-  // Install/sync the native DSH UI plugin `dsh-antigravity-bridge` into ~/.dsh/plugins/ & web profile
+  // Install/sync native DSH companion plugins (`dsh-antigravity-bridge`, `dsh-model-skill-router`,
+  // plus preserve/link user-installed `dsh-infinite-gen-n` in ~/.dsh/plugins/)
   let uiPluginInstalled = false;
-  const uiSrcDir = path.join(DSH_COLLAB_ROOT, 'dsh-plugin', 'dsh-antigravity-bridge');
-  if (fs.existsSync(path.join(uiSrcDir, 'package.json'))) {
-    try {
-      const uiDestDir = path.join(DSH_HOME, 'plugins', 'dsh-antigravity-bridge');
-      fs.mkdirSync(path.dirname(uiDestDir), { recursive: true });
-      fs.cpSync(uiSrcDir, uiDestDir, { recursive: true, force: true });
+  let modelRouterInstalled = false;
+  let infiniteGenNLinked = false;
 
-      const nmLink = path.join(DSH_HOME, 'profiles', 'web', 'node_modules', 'dsh-antigravity-bridge');
-      if (fs.existsSync(path.dirname(nmLink))) {
-        try {
-          if (fs.existsSync(nmLink)) fs.rmSync(nmLink, { recursive: true, force: true });
-          fs.symlinkSync(uiDestDir, nmLink, process.platform === 'win32' ? 'junction' : 'dir');
-        } catch {
-          fs.cpSync(uiDestDir, nmLink, { recursive: true, force: true });
-        }
-      }
-
-      pkg.dependencies = pkg.dependencies && typeof pkg.dependencies === 'object' ? pkg.dependencies : {};
-      const linkSpec = `link:${uiDestDir.replace(/\\/g, '/')}`;
-      if (pkg.dependencies['dsh-antigravity-bridge'] !== linkSpec) {
-        pkg.dependencies['dsh-antigravity-bridge'] = linkSpec;
-        changed = true;
-      }
-
-      const bundles = Array.isArray(pkg.dsh.profile.bundles) ? pkg.dsh.profile.bundles : [];
-      if (!bundles.includes('dsh-antigravity-bridge')) {
-        bundles.push('dsh-antigravity-bridge');
-        pkg.dsh.profile.bundles = bundles;
-        changed = true;
-      }
-      uiPluginInstalled = true;
-    } catch {
-      uiPluginInstalled = false;
+  const ensureLinkedBundle = (pluginName, srcDirOrNull) => {
+    const destDir = path.join(DSH_HOME, 'plugins', pluginName);
+    if (srcDirOrNull && fs.existsSync(path.join(srcDirOrNull, 'package.json'))) {
+      fs.mkdirSync(path.dirname(destDir), { recursive: true });
+      fs.cpSync(srcDirOrNull, destDir, { recursive: true, force: true });
     }
+    if (!fs.existsSync(path.join(destDir, 'package.json'))) return false;
+
+    const nmLink = path.join(DSH_HOME, 'profiles', 'web', 'node_modules', pluginName);
+    if (fs.existsSync(path.dirname(nmLink))) {
+      try {
+        if (fs.existsSync(nmLink)) fs.rmSync(nmLink, { recursive: true, force: true });
+        fs.symlinkSync(destDir, nmLink, process.platform === 'win32' ? 'junction' : 'dir');
+      } catch {
+        fs.cpSync(destDir, nmLink, { recursive: true, force: true });
+      }
+    }
+
+    pkg.dependencies = pkg.dependencies && typeof pkg.dependencies === 'object' ? pkg.dependencies : {};
+    const linkSpec = `link:${destDir.replace(/\\/g, '/')}`;
+    if (pkg.dependencies[pluginName] !== linkSpec) {
+      pkg.dependencies[pluginName] = linkSpec;
+      changed = true;
+    }
+
+    const bundles = Array.isArray(pkg.dsh.profile.bundles) ? pkg.dsh.profile.bundles : [];
+    if (!bundles.includes(pluginName)) {
+      bundles.push(pluginName);
+      pkg.dsh.profile.bundles = bundles;
+      changed = true;
+    }
+    return true;
+  };
+
+  try {
+    uiPluginInstalled = ensureLinkedBundle(
+      'dsh-antigravity-bridge',
+      path.join(DSH_COLLAB_ROOT, 'dsh-plugin', 'dsh-antigravity-bridge')
+    );
+  } catch {
+    uiPluginInstalled = false;
+  }
+
+  try {
+    infiniteGenNLinked = ensureLinkedBundle('dsh-infinite-gen-n', null);
+  } catch {
+    infiniteGenNLinked = false;
+  }
+
+  try {
+    modelRouterInstalled = ensureLinkedBundle(
+      'dsh-model-skill-router',
+      path.join(DSH_COLLAB_ROOT, 'dsh-plugin', 'dsh-model-skill-router')
+    );
+  } catch {
+    modelRouterInstalled = false;
   }
 
   if (changed) {
     writeTextAtomic(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
   }
-  return { repaired: changed, patchReload: pkg.dsh.profile.patchReload, uiPluginInstalled, path: pkgPath };
+  return {
+    repaired: changed,
+    patchReload: pkg.dsh.profile.patchReload,
+    uiPluginInstalled,
+    modelRouterInstalled,
+    infiniteGenNLinked,
+    path: pkgPath,
+  };
 }
 
 /**

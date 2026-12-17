@@ -38,6 +38,12 @@ import {
   readAuthorizedDshHandoff,
   syncAntigravityWorkspacesAndSessionsToDsh,
 } from './dsh_workspace_sync.mjs';
+import {
+  listAvailableSkillsCatalog,
+  loadProfilesRegistry,
+  resolveMatchedRules,
+  saveProfilesRegistry,
+} from '../dsh-plugin/dsh-model-skill-router/lib/index.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -1477,6 +1483,46 @@ const TOOLS = [
     },
   },
   {
+    name: 'dsh_model_profiles',
+    title: '管理 DSH 模型专属插件 & Skill 绑定库',
+    description:
+      'Manage DeepSeek Harness per-model forced plugin (e.g. dsh-infinite-gen-n for DeepSeek V4/V4.1-Flash 1214) and SKILL.md bindings (`~/.dsh/model-skill-profiles.json`). Changes hot-reload inside DSH immediately.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'upsert', 'delete', 'test'],
+          description: 'Operation to perform (default: "list").',
+        },
+        rule_id: { type: 'string', description: 'Rule ID for upsert/delete.' },
+        name: { type: 'string', description: 'Human-friendly rule title.' },
+        provider_pattern: { type: 'string', description: 'Provider wildcard pattern (default "*").' },
+        model_pattern: {
+          type: 'string',
+          description: 'Model wildcard pattern (e.g. "deepseek-v4-flash*,*1214*" or "kimi-k3*").',
+        },
+        force_infinite_gen_n: {
+          type: 'boolean',
+          description: 'Forcibly route matching models through dsh-infinite-gen-n.',
+        },
+        bound_skills: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'List of SKILL.md IDs to bind exclusively to matching models.',
+        },
+        max_tokens_floor: { type: 'number', description: 'Minimum maxTokens floor (e.g. 32768 for 1214 Flash).' },
+        reasoning_effort: {
+          type: 'string',
+          enum: ['auto', 'off', 'low', 'medium', 'high', 'max'],
+          description: 'Optional forced reasoning effort.',
+        },
+        custom_system_prompt: { type: 'string', description: 'Optional model-specific custom system prompt.' },
+        enabled: { type: 'boolean', description: 'Whether the rule is active (default true).' },
+      },
+    },
+  },
+  {
     name: 'dsh_ui_action',
     title: 'DSH Panel Interactive Action (app-only)',
     description: 'App-only interactive handler for ui://dsh-collab/panel.html buttons and task dispatcher.',
@@ -1669,6 +1715,64 @@ async function handleToolCall(name, args = {}) {
         lines.push('', '## 关联产物文件', ...h.files.map((f) => `- \`${f}\``));
       }
       return toolResult(lines.filter((x) => x !== null).join('\n'), found);
+    }
+
+    if (name === 'dsh_model_profiles') {
+      const act = String(args.action || 'list').toLowerCase();
+      if (act === 'list') {
+        const reg = loadProfilesRegistry();
+        const skills = listAvailableSkillsCatalog();
+        const lines = [
+          `# DSH 模型专属插件 & Skill 绑定库 (${reg.rules.length} 条规则 · 可绑定 Skills ${skills.length} 个)`,
+        ];
+        for (const r of reg.rules) {
+          lines.push(
+            `- **${r.name}** (\`${r.id}\`) · ${r.enabled !== false ? '启用' : '暂停'} · 模型: \`${r.providerPattern || '*'}/${r.modelPattern}\`${r.forceInfiniteGenN ? ' · **强制走无限N代**' : ''}${r.maxTokensFloor ? ` · maxTokens≥${r.maxTokensFloor}` : ''}${r.boundSkills?.length ? ` · Skills: [${r.boundSkills.join(', ')}]` : ''}`
+          );
+        }
+        return toolResult(lines.join('\n'), { registry: reg, availableSkillsCount: skills.length });
+      }
+      if (act === 'test') {
+        const prov = String(args.provider_pattern || '*').trim();
+        const mod = String(args.model_pattern || '').trim();
+        const matched = resolveMatchedRules(prov, mod);
+        return toolResult(
+          `测试模型 \`${prov}/${mod}\` -> 命中 ${matched.length} 条规则 · 强制走无限N代: ${matched.some((r) => r.forceInfiniteGenN)} · Skills: [${[...new Set(matched.flatMap((r) => r.boundSkills || []))].join(', ')}]`,
+          { provider: prov, model: mod, matched }
+        );
+      }
+      if (act === 'delete') {
+        const reg = loadProfilesRegistry();
+        reg.rules = reg.rules.filter((r) => r.id !== args.rule_id);
+        const saved = saveProfilesRegistry(reg);
+        return toolResult(`已删除规则 ${args.rule_id}（DSH 内即时热生效）。`, saved);
+      }
+      if (act === 'upsert') {
+        const reg = loadProfilesRegistry();
+        const pat = String(args.model_pattern || '').trim();
+        if (!pat) return toolResult('model_pattern 不能为空', null, true);
+        const id = String(args.rule_id || `rule-${Date.now().toString(36)}`).trim();
+        const nextRule = {
+          id,
+          name: String(args.name || `${pat} 专属规则`).trim(),
+          enabled: args.enabled !== false,
+          priority: 30,
+          providerPattern: String(args.provider_pattern || '*').trim() || '*',
+          modelPattern: pat,
+          forceInfiniteGenN: Boolean(args.force_infinite_gen_n),
+          boundSkills: Array.isArray(args.bound_skills) ? args.bound_skills.map(String) : [],
+          maxTokensFloor: Math.max(0, Number(args.max_tokens_floor) || 0),
+          reasoningEffort: args.reasoning_effort || 'auto',
+          customSystemPrompt: String(args.custom_system_prompt || ''),
+          description: '',
+        };
+        const idx = reg.rules.findIndex((r) => r.id === id);
+        if (idx >= 0) reg.rules[idx] = nextRule;
+        else reg.rules.push(nextRule);
+        const saved = saveProfilesRegistry(reg);
+        return toolResult(`已保存模型专属规则《${nextRule.name}》（DSH 内即时热生效）。`, saved);
+      }
+      return toolResult(`未知 action: ${act}`, null, true);
     }
 
     if (name === 'dsh_ask') {
