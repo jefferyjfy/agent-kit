@@ -1,9 +1,13 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { synthesize } from './edge-tts.js';
 import { synthesizeWavLocal, transcribeWavLocal } from './win-stt.js';
+import { beginStandbySignIn, getStandbyStatus, stopStandbyLs } from './agy-standby.js';
 import {
+  attachAntigravityVoiceWebSocket,
+  closeAllAntigravitySessions,
   finalizeAntigravityStream,
   openAntigravitySseStream,
   persistEphemeralLsBridgeFromEnv,
@@ -15,11 +19,15 @@ import {
 export const name = 'dsh-voice-input';
 export const inject = [];
 
+const PLUGIN_VERSION = '4.0.0';
 const TTS_ROUTE = '/_dsh/voice/tts';
 const STT_ROUTE = '/_dsh/voice/stt';
+const WS_ROUTE = '/_dsh/voice/ws';
 const AGY_OPEN_ROUTE = '/_dsh/voice/agy-stream/open';
 const AGY_CHUNK_ROUTE = '/_dsh/voice/agy-stream/chunk';
 const AGY_END_ROUTE = '/_dsh/voice/agy-stream/end';
+const STANDBY_SIGNIN_ROUTE = '/_dsh/voice/standby/signin';
+const STANDBY_STOP_ROUTE = '/_dsh/voice/standby/stop';
 const CFG_ROUTE = '/_dsh/voice/config';
 const HEALTH_ROUTE = '/_dsh/voice/health';
 
@@ -36,9 +44,40 @@ const VALID_LANGS = new Set(['zh-CN', 'en-US']);
 const VALID_MODES = new Set(['click', 'hold']);
 const VALID_ENGINES = new Set(['auto', 'antigravity', 'browser', 'local']);
 
+function getDshHome() {
+  return process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+}
+
 function getConfigPath() {
-  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
-  return path.join(home, 'voice-input-config.json');
+  return path.join(getDshHome(), 'voice-input-config.json');
+}
+
+/**
+ * Resolve `WebSocketServer` from DSH's runtime dependency tree (pnpm isolated layout) or local node_modules.
+ * Returns `null` rather than crashing if running inside an older host where `ws` is absent.
+ */
+function resolveWebSocketServerSync() {
+  const dshHome = getDshHome();
+  const anchors = [
+    import.meta.url,
+    path.join(dshHome, 'profiles', 'web', 'package.json'),
+    path.join(dshHome, 'profiles', 'package.json'),
+    path.join(dshHome, 'runtime', 'node_modules', '.pnpm', 'package.json'),
+  ];
+  if (process.argv[1]) {
+    try {
+      anchors.push(path.resolve(process.argv[1]));
+    } catch {}
+  }
+  for (const anchor of anchors) {
+    try {
+      const reqFn = createRequire(anchor);
+      const wsMod = reqFn('ws');
+      const WSS = wsMod?.WebSocketServer || wsMod?.default?.WebSocketServer || wsMod?.Server;
+      if (typeof WSS === 'function') return WSS;
+    } catch {}
+  }
+  return null;
 }
 
 function sanitizeConfigPatch(raw) {
@@ -124,6 +163,7 @@ function sameOriginLoopback(req, requireOriginForPost = false) {
 }
 
 function sendJson(res, status, body) {
+  if (res.writableEnded || res.destroyed) return;
   const bytes = Buffer.from(JSON.stringify(body));
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -131,6 +171,24 @@ function sendJson(res, status, body) {
     'Content-Length': String(bytes.length),
   });
   res.end(bytes);
+}
+
+function rejectUpgrade(socket, status = 403, reason = 'Forbidden') {
+  try {
+    const body = reason.toLowerCase();
+    socket.end(
+      `HTTP/1.1 ${status} ${reason}\r\n` +
+        'Connection: close\r\n' +
+        'Cache-Control: no-store\r\n' +
+        'Content-Type: text/plain; charset=utf-8\r\n' +
+        `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n` +
+        body
+    );
+  } catch {
+    try {
+      socket.destroy();
+    } catch {}
+  }
 }
 
 async function readBodyBuffer(req, maxBytes) {
@@ -275,17 +333,26 @@ async function handleStt(req, res) {
   if (!preferLocalOnly) {
     try {
       const agyOut = await transcribeWavViaAntigravity(wavBuf);
-      if (agyOut && typeof agyOut.text === 'string') {
-        sendJson(res, 200, {
-          ok: true,
-          text: agyOut.text.trim(),
-          culture: 'bilingual-zh-en',
-          engine: agyOut.engine || 'antigravity-bilingual-ls',
-        });
-        return;
-      }
-    } catch {
-      // Seamlessly fall back to Windows local SpeechRecognitionEngine when Antigravity IDE is closed
+      sendJson(res, 200, {
+        ok: true,
+        text: String(agyOut?.text || '').trim(),
+        culture: 'bilingual-zh-en',
+        engine: agyOut?.engine || 'antigravity-bilingual-ls',
+        source: agyOut?.source || null,
+      });
+      return;
+    } catch (err) {
+      // Never silently degrade to monolingual Windows System.Speech unless x-voice-engine: local was requested.
+      const code = err?.code === 'standby_auth_required' ? 'standby_auth_required' : 'agy_bilingual_unavailable';
+      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 503;
+      sendJson(res, status, {
+        ok: false,
+        error: {
+          code,
+          message: String(err?.message || 'Antigravity 双语语音识别暂不可用'),
+        },
+      });
+      return;
     }
   }
   try {
@@ -316,7 +383,7 @@ async function handleAgyStreamOpen(req, res) {
   }
   let opts = {};
   try {
-    const buf = await readBodyBuffer(req, 16384);
+    const buf = await readBodyBuffer(req, 65536);
     if (buf.length > 0) opts = JSON.parse(buf.toString('utf8'));
   } catch {}
   const opened = await openAntigravitySseStream(req, res, opts || {});
@@ -347,7 +414,8 @@ async function handleAgyStreamChunk(req, res) {
     sendJson(res, 413, { ok: false, error: { code: 'too-large', message: 'pcm chunk too large' } });
     return;
   }
-  const result = await pushAntigravityPcmChunk(sid, pcmBuf);
+  const seqHeader = req.headers['x-agy-voice-seq'];
+  const result = await pushAntigravityPcmChunk(sid, pcmBuf, seqHeader);
   sendJson(res, result.ok ? 200 : result.status || 502, result);
 }
 
@@ -370,10 +438,92 @@ async function handleAgyStreamEnd(req, res) {
   sendJson(res, result.ok ? 200 : result.status || 502, result);
 }
 
+async function handleStandbySignIn(req, res) {
+  if (req.method !== 'POST') {
+    res.writeHead(405, { Allow: 'POST' });
+    res.end();
+    return;
+  }
+  if (!sameOriginLoopback(req, true)) {
+    sendJson(res, 403, { ok: false, error: { code: 'origin-rejected', message: 'loopback same-origin required' } });
+    return;
+  }
+  try {
+    const out = await beginStandbySignIn();
+    if (out?.authUrl) {
+      sendJson(res, 200, {
+        ok: true,
+        authUrl: out.authUrl,
+        authPending: Boolean(out.authPending ?? true),
+        pid: out.pid ?? null,
+        standby: getStandbyStatus(),
+      });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      authUrl: null,
+      authPending: false,
+      alreadySignedIn: Boolean(out?.ready),
+      standby: getStandbyStatus(),
+    });
+  } catch (err) {
+    sendJson(res, 503, {
+      ok: false,
+      error: {
+        code: err?.code || 'standby_signin_failed',
+        message: String(err?.message || '无法启动 Antigravity 后台无头语音守护登录'),
+      },
+    });
+  }
+}
+
+async function handleStandbyStop(req, res) {
+  if (req.method !== 'POST') {
+    res.writeHead(405, { Allow: 'POST' });
+    res.end();
+    return;
+  }
+  if (!sameOriginLoopback(req, true)) {
+    sendJson(res, 403, { ok: false, error: { code: 'origin-rejected', message: 'loopback same-origin required' } });
+    return;
+  }
+  try {
+    const stopped = await stopStandbyLs();
+    sendJson(res, 200, { ok: true, stopped: Boolean(stopped), standby: getStandbyStatus() });
+  } catch (err) {
+    sendJson(res, 500, {
+      ok: false,
+      error: {
+        code: err?.code || 'standby_stop_failed',
+        message: String(err?.message || '停止后台无头语音守护失败'),
+      },
+    });
+  }
+}
+
 export function apply(ctx) {
   persistEphemeralLsBridgeFromEnv();
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
+      const WebSocketServer = resolveWebSocketServerSync();
+      const wss = WebSocketServer ? new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 }) : null;
+      let dWs = null;
+      if (wss && typeof webCtx.webServer.registerUpgrade === 'function') {
+        dWs = webCtx.webServer.registerUpgrade({
+          path: WS_ROUTE,
+          handler: (req, socket, head) => {
+            if (!sameOriginLoopback(req, true)) {
+              rejectUpgrade(socket, 403, 'Forbidden');
+              return;
+            }
+            wss.handleUpgrade(req, socket, head, (ws) => {
+              attachAntigravityVoiceWebSocket(ws, req);
+            });
+          },
+        });
+      }
+
       const d1 = webCtx.webServer.register({
         kind: 'exact',
         path: TTS_ROUTE,
@@ -406,6 +556,16 @@ export function apply(ctx) {
       });
       const d7 = webCtx.webServer.register({
         kind: 'exact',
+        path: STANDBY_SIGNIN_ROUTE,
+        handler: (req, res) => void handleStandbySignIn(req, res).catch(() => sendJson(res, 500, { ok: false })),
+      });
+      const d8 = webCtx.webServer.register({
+        kind: 'exact',
+        path: STANDBY_STOP_ROUTE,
+        handler: (req, res) => void handleStandbyStop(req, res).catch(() => sendJson(res, 500, { ok: false })),
+      });
+      const d9 = webCtx.webServer.register({
+        kind: 'exact',
         path: HEALTH_ROUTE,
         handler: async (req, res) => {
           if (!sameOriginLoopback(req, false)) {
@@ -416,14 +576,41 @@ export function apply(ctx) {
           sendJson(res, 200, {
             ok: true,
             plugin: 'dsh-voice-input',
-            version: '3.0.0',
-            routes: [TTS_ROUTE, STT_ROUTE, AGY_OPEN_ROUTE, AGY_CHUNK_ROUTE, AGY_END_ROUTE, CFG_ROUTE, HEALTH_ROUTE],
+            version: PLUGIN_VERSION,
+            wsRoute: WS_ROUTE,
+            wsAvailable: Boolean(wss && dWs),
+            routes: [
+              TTS_ROUTE,
+              STT_ROUTE,
+              WS_ROUTE,
+              AGY_OPEN_ROUTE,
+              AGY_CHUNK_ROUTE,
+              AGY_END_ROUTE,
+              STANDBY_SIGNIN_ROUTE,
+              STANDBY_STOP_ROUTE,
+              CFG_ROUTE,
+              HEALTH_ROUTE,
+            ],
             antigravitySpeechBridge: agyBridge,
+            standby: agyBridge.standby || getStandbyStatus(),
             platform: process.platform,
           });
         },
       });
       return () => {
+        try {
+          dWs?.();
+        } catch {}
+        if (wss) {
+          for (const client of wss.clients) {
+            try {
+              client.close(1001, 'shutdown');
+            } catch {}
+          }
+          try {
+            wss.close();
+          } catch {}
+        }
         d1();
         d2();
         d3();
@@ -431,6 +618,10 @@ export function apply(ctx) {
         d5();
         d6();
         d7();
+        d8();
+        d9();
+        void closeAllAntigravitySessions('plugin_unload');
+        void stopStandbyLs();
       };
     }, 'dsh-voice-input: web routes');
   });

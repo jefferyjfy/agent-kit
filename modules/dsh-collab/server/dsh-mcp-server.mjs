@@ -48,6 +48,12 @@ import {
 import { persistEphemeralLsBridgeFromEnv } from '../dsh-plugin/dsh-voice-input/lib/agy-stt.js';
 
 persistEphemeralLsBridgeFromEnv();
+// Keep `~/.agent-vault/agy_ls_ephemeral.json` fresh so it never hits the 24h TTL while this MCP server stays up.
+setInterval(() => {
+  try {
+    persistEphemeralLsBridgeFromEnv();
+  } catch {}
+}, 15 * 60 * 1000).unref();
 
 const execFileAsync = promisify(execFile);
 
@@ -739,6 +745,10 @@ async function ensureDshWebRunning({ restart = false, openWindow = false, appMod
         throw new Error('未找到本地 @deepseek-ai/dsh 启动器（pnpm 缓存与 pnpm CLI 均不存在）。');
       }
 
+      // Refresh the vault LS bridge (address + CSRF) right before `dsh web` boots, since the detached process lacks our env.
+      try {
+        persistEphemeralLsBridgeFromEnv();
+      } catch {}
       const spawned = await spawnHiddenDshWebProcess(launcher);
       const deadline = Date.now() + 65000;
       let token = null;

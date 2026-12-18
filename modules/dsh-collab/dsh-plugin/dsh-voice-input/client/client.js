@@ -17,7 +17,32 @@ window.__ModuleLoader__.load({
     const AGY_OPEN_ROUTE = "/_dsh/voice/agy-stream/open";
     const AGY_CHUNK_ROUTE = "/_dsh/voice/agy-stream/chunk";
     const AGY_END_ROUTE = "/_dsh/voice/agy-stream/end";
+    const WS_ROUTE = "/_dsh/voice/ws";
+    const HEALTH_ROUTE = "/_dsh/voice/health";
+    const CONFIG_ROUTE = "/_dsh/voice/config";
+    const STANDBY_SIGNIN_ROUTE = "/_dsh/voice/standby/signin";
+    const STANDBY_STOP_ROUTE = "/_dsh/voice/standby/stop";
     const HIGHLIGHT_NAME = "dsh-voice-preview";
+
+    // ---- Method 1: 1:1 Antigravity native capture / streaming parameters ----
+    const PCM_TARGET_RATE = 16000;
+    const PCM_FRAME_SAMPLES = 640; // 40ms @ 16kHz = 1,280 bytes PCM16
+    const SPEECH_RMS_THRESHOLD = 0.008;
+    const STOP_TAIL_PAD_MS = 500;
+    const WORKLET_FLUSH_WAIT_MS = 180;
+    const COMPLETE_WAIT_MS = 4500;
+    const RING_MAX_FRAMES = Math.ceil(1500 / 40); // rolling 1.5s of recent PCM
+    const PRE_READY_MAX_FRAMES = 1500; // up to 60s buffered while the transport connects
+    const WS_UPGRADE_TIMEOUT_MS = 3500;
+    const TRANSPORT_READY_TIMEOUT_MS = 15000; // covers headless standby LS cold boot
+    const SSE_COALESCE_BYTES = PCM_FRAME_SAMPLES * 2 * 4; // 160ms per ordered HTTP POST
+    const SSE_COALESCE_MS = 120;
+    const MAX_LOSS_RECONNECTS = 2;
+    const AGY_UNAVAILABLE_MSG = "同源双语语音暂不可用，请确认已登录 Antigravity 且网络畅通";
+    const AGY_STANDBY_AUTH_MSG = "Antigravity 编辑器未运行，请前往「设置 → 语音输入与朗读」点击一次登录后台无头守护（关掉编辑器也能用）";
+    const VALID_ENGINES = ["auto", "antigravity", "browser", "local"];
+    const VALID_LANGS = ["zh-CN", "en-US"];
+    const VALID_MODES = ["click", "hold"];
 
     const LS_SHORTCUT = "dsh-voice-input.shortcut";
     const LS_LANG = "dsh-voice-input.lang";
@@ -44,6 +69,14 @@ window.__ModuleLoader__.load({
         if (typeof localStorage !== "undefined" && localStorage) localStorage.setItem(key, String(val));
       } catch {}
     }
+    function lsRemove(key) {
+      try {
+        if (typeof localStorage !== "undefined" && localStorage) localStorage.removeItem(key);
+      } catch {}
+    }
+    function pickValid(value, allowed, fallback) {
+      return typeof value === "string" && allowed.includes(value) ? value : fallback;
+    }
 
     const VOICES = [
       { id: "zh-CN-XiaoxiaoNeural", label: "晓晓（女 · 自然亲切）" },
@@ -57,12 +90,38 @@ window.__ModuleLoader__.load({
 
     let cfg = {
       shortcut: lsGet(LS_SHORTCUT) || DEFAULT_SHORTCUT,
-      lang: lsGet(LS_LANG) || DEFAULT_LANG,
-      mode: lsGet(LS_MODE) || DEFAULT_MODE,
-      engine: lsGet(LS_ENGINE) || DEFAULT_ENGINE,
+      lang: pickValid(lsGet(LS_LANG), VALID_LANGS, DEFAULT_LANG),
+      mode: pickValid(lsGet(LS_MODE), VALID_MODES, DEFAULT_MODE),
+      engine: pickValid(lsGet(LS_ENGINE), VALID_ENGINES, DEFAULT_ENGINE),
       autoSend: lsGet(LS_AUTOSEND) === "true",
       voice: lsGet(LS_VOICE) || DEFAULT_VOICE,
     };
+
+    // Settings UI re-renders when server `/_dsh/voice/config` arrives after first paint.
+    const cfgSubs = new Set();
+    function notifyCfgChanged() {
+      for (const fn of [...cfgSubs]) {
+        try {
+          fn();
+        } catch {}
+      }
+    }
+
+    /**
+     * Server config only fills fields the user has NOT explicitly overridden in localStorage.
+     */
+    function applyServerConfig(v) {
+      if (!v || typeof v !== "object") return;
+      const next = { ...cfg };
+      if (lsGet(LS_SHORTCUT) === null && typeof v.shortcut === "string" && v.shortcut.trim()) next.shortcut = v.shortcut.trim();
+      if (lsGet(LS_LANG) === null) next.lang = pickValid(v.lang, VALID_LANGS, next.lang);
+      if (lsGet(LS_MODE) === null) next.mode = pickValid(v.mode, VALID_MODES, next.mode);
+      if (lsGet(LS_ENGINE) === null) next.engine = pickValid(v.engine, VALID_ENGINES, next.engine);
+      if (lsGet(LS_AUTOSEND) === null && typeof v.autoSend === "boolean") next.autoSend = v.autoSend;
+      if (lsGet(LS_VOICE) === null && typeof v.voice === "string" && v.voice) next.voice = v.voice;
+      cfg = next;
+      notifyCfgChanged();
+    }
 
     // Antigravity-identical styling:
     // 1. Circular mic button in bottom-right input toolbar -> turns solid glowing RED (#ef4444) when active.
@@ -74,6 +133,13 @@ window.__ModuleLoader__.load({
 html body [data-composer-seat] button.dshvi-mic-btn[data-listening="true"]{background:#ef4444 !important;background-color:#ef4444 !important;color:#ffffff !important;box-shadow:0 0 0 3px rgba(239,68,68,.28) !important;animation:dshviRedPulse 1.35s ease-in-out infinite}
 html body [data-composer-seat] button.dshvi-mic-btn[data-listening="true"]:hover{background:#dc2626 !important;background-color:#dc2626 !important;color:#ffffff !important}
 .dshvi-mic-btn[data-busy]{background:rgba(239,68,68,.22);color:#fca5a5}
+.dshvi-mic-btn[data-starting]{background:rgba(239,68,68,.16);color:#fca5a5}
+.dshvi-mic-btn[data-busy]:disabled{cursor:progress;opacity:1;animation:dshviFinalize 1s ease-in-out infinite}
+@keyframes dshviFinalize{0%,100%{opacity:1}50%{opacity:.62}}
+.dshvi-mode{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary,#9ca3af)}
+.dshvi-mode-dot{width:7px;height:7px;border-radius:999px;background:#6b7280}
+.dshvi-mode-dot[data-ok]{background:#22c55e}
+.dshvi-mode-dot[data-warn]{background:#f59e0b}
 @keyframes dshviRedPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.42)}50%{box-shadow:0 0 0 6px rgba(239,68,68,0)}}
 ::highlight(dsh-voice-preview){color:rgba(161,168,184,.72);background-color:transparent}
 html[data-dsh-voice-empty-base="true"] [data-composer-seat] [data-composer-input="true"]{color:rgba(161,168,184,.72) !important;caret-color:#ef4444 !important}
@@ -121,7 +187,14 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       "settings.recordPrompt": "请按下快捷键（Esc 取消）…",
       "settings.saved": "已保存并即时生效",
       "settings.recTitle": "实时流式语音引擎（同源复用 Antigravity 中英混说识别）",
-      "settings.recDesc": "默认直接复用 Antigravity 原生双语流式语音引擎（StreamAudioTranscription，中英文与技术词汇混说精准识别、毫秒级浅灰预览、点红麦转真白）；当 Antigravity 未运行时自动无感回退本机流式识别。",
+      "settings.recDesc": "自动模式只使用 Antigravity 原生双语流式语音引擎（StreamAudioTranscription · 16kHz AudioWorklet 抗混叠采集 · WebSocket 有序流 · 上下文词汇偏置 · 二次重打分）：IDE 运行时直连，IDE 关闭时自动唤醒后台伴生守护，绝不静默降级为纯中文引擎。浏览器 / Windows 离线引擎仅手动备用（纯中文识别，不支持中英混说）。",
+      "settings.modeLabel": "当前连接：",
+      "settings.modeChecking": "检测中…",
+      "settings.modeIde": "同源双语 · IDE直连",
+      "settings.modeStandby": "同源双语 · 后台伴生守护",
+      "settings.modeStandbyOnDemand": "同源双语 · 后台伴生守护（按需唤醒）",
+      "settings.modeUnavailable": "同源双语暂不可用（请确认已登录 Antigravity 且网络畅通）",
+      "settings.manualOnly": "仅手动备用（纯中文识别，不支持中英混说）",
       "settings.ttsTitle": "AI 回复朗读（神经网络音色）",
       "settings.ttsDesc": "消息下方提供一键语音朗读。",
       "settings.preview": "试听音色",
@@ -141,8 +214,15 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       "settings.shortcutDesc": "Stream live light-gray preview words directly inside the input box; click the red mic button to solidify into white text.",
       "settings.recordPrompt": "Press shortcut keys (Esc to cancel)…",
       "settings.saved": "Saved",
-      "settings.recTitle": "On-Device Streaming Speech Engine & Language",
-      "settings.recDesc": "Prioritizes Chrome On-Device SODA streaming recognition (processLocally = true) with local Windows sliding-window fallback.",
+      "settings.recTitle": "Streaming Speech Engine (Antigravity bilingual, same engine)",
+      "settings.recDesc": "Auto mode uses ONLY Antigravity's native bilingual StreamAudioTranscription engine (16kHz anti-aliased AudioWorklet capture, ordered WebSocket stream, context biasing, second-pass rescoring): direct IDE link while Antigravity runs, auto-woken headless companion daemon when it is closed — never a silent downgrade to Chinese-only engines. Browser / Windows offline engines are manual backup only (Chinese-only, no mixed Chinese-English).",
+      "settings.modeLabel": "Connection: ",
+      "settings.modeChecking": "Checking…",
+      "settings.modeIde": "Bilingual · Direct IDE link",
+      "settings.modeStandby": "Bilingual · Headless companion daemon",
+      "settings.modeStandbyOnDemand": "Bilingual · Headless companion daemon (on demand)",
+      "settings.modeUnavailable": "Bilingual engine unavailable (sign in to Antigravity and check network)",
+      "settings.manualOnly": "Manual backup only (Chinese-only, no mixed Chinese-English)",
       "settings.ttsTitle": "Assistant Read-Aloud",
       "settings.ttsDesc": "One-click voice playback under every assistant message.",
       "settings.preview": "Preview Voice",
@@ -259,18 +339,308 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       return parts.join("+");
     }
 
-    function encodeWav16kMono(chunks, inputSampleRate) {
-      let totalLen = 0;
-      for (const c of chunks) totalLen += c.length;
-      const merged = new Float32Array(totalLen);
-      let offset = 0;
-      for (const c of chunks) {
-        merged.set(c, offset);
-        offset += c.length;
+    /**
+     * Continuous phase-accumulated boxcar (integrate-and-dump) PCM16 framer — 1:1 port of Antigravity's
+     * `audio_processor.js` kernel. The SAME class source is injected verbatim into the AudioWorklet blob
+     * (via `Function.prototype.toString`) and reused by the ScriptProcessor fallback + manual WAV encoder,
+     * so every path shares one anti-aliased 48k/44.1k -> 16kHz kernel with no inter-chunk phase breaks.
+     * MUST stay self-contained (no outer-scope references): it runs inside AudioWorkletGlobalScope.
+     */
+    class Pcm16BoxcarFramer {
+      constructor(inputRate, onFrame, frameSamples) {
+        this.sr = Number(inputRate) || 16000;
+        this.target = 16000;
+        this.frameSamples = frameSamples || 640;
+        this.onFrame = onFrame;
+        this.acc = 0;
+        this.n = 0;
+        this.phase = 0;
+        this.hasLast = false;
+        this.last = 0;
+        this.pos = 0;
+        this.step = this.sr / this.target;
+        this.buf = new Int16Array(this.frameSamples);
+        this.len = 0;
+        this.sumSq = 0;
       }
-      const targetRate = 16000;
-      const ratio = inputSampleRate / targetRate;
-      const outLen = Math.max(1, Math.floor(merged.length / ratio));
+      emit(v) {
+        const c = v > 1 ? 1 : v < -1 ? -1 : v;
+        this.buf[this.len++] = Math.round(c < 0 ? c * 0x8000 : c * 0x7fff);
+        this.sumSq += c * c;
+        if (this.len >= this.frameSamples) this.flushFrame();
+      }
+      pushSample(s) {
+        const sr = this.sr;
+        if (sr > this.target) {
+          this.acc += s;
+          this.n++;
+          this.phase += this.target;
+          if (this.phase >= sr) {
+            this.phase -= sr;
+            this.emit(this.acc / this.n);
+            this.acc = 0;
+            this.n = 0;
+          }
+        } else if (sr < this.target) {
+          if (!this.hasLast) {
+            this.hasLast = true;
+            this.last = s;
+            this.pos = 0;
+            return;
+          }
+          while (this.pos < 1) {
+            this.emit(this.last + (s - this.last) * this.pos);
+            this.pos += this.step;
+          }
+          this.pos -= 1;
+          this.last = s;
+        } else {
+          this.emit(s);
+        }
+      }
+      pushBlock(channels) {
+        const chs = channels ? channels.length : 0;
+        if (!chs || !channels[0]) return;
+        const n = channels[0].length;
+        if (chs === 1) {
+          const d = channels[0];
+          for (let i = 0; i < n; i++) this.pushSample(d[i]);
+          return;
+        }
+        for (let i = 0; i < n; i++) {
+          let s = 0;
+          for (let c = 0; c < chs; c++) s += channels[c][i] || 0;
+          this.pushSample(s / chs);
+        }
+      }
+      flushFrame() {
+        if (this.len === 0) return;
+        const out = this.len === this.frameSamples ? this.buf : this.buf.slice(0, this.len);
+        const rms = Math.sqrt(this.sumSq / this.len);
+        this.buf = new Int16Array(this.frameSamples);
+        this.len = 0;
+        this.sumSq = 0;
+        this.onFrame(out, rms);
+      }
+      flush() {
+        if (this.sr > this.target && this.n > 0) {
+          this.emit(this.acc / this.n);
+          this.acc = 0;
+          this.n = 0;
+        }
+        this.flushFrame();
+      }
+    }
+
+    const AUDIO_WORKLET_SOURCE = `${Pcm16BoxcarFramer.toString()}
+class AudioStreamingProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.closed = false;
+    this.framer = new Pcm16BoxcarFramer(sampleRate, (pcm, rms) => {
+      this.port.postMessage({ type: "pcm", buffer: pcm.buffer, rms }, [pcm.buffer]);
+    }, ${PCM_FRAME_SAMPLES});
+    this.port.onmessage = (e) => {
+      const d = e.data || {};
+      if (d.type === "flush") {
+        this.framer.flush();
+        this.port.postMessage({ type: "flushed" });
+      } else if (d.type === "close") {
+        this.framer.flush();
+        this.closed = true;
+      }
+    };
+  }
+  process(inputs) {
+    if (this.closed) return false;
+    const input = inputs[0];
+    if (input && input.length > 0 && input[0] && input[0].length > 0) this.framer.pushBlock(input);
+    return true;
+  }
+}
+registerProcessor("audio-streaming-processor", AudioStreamingProcessor);
+`;
+
+    /** Exact Antigravity mic constraints; drops only `voiceIsolation` when the UA rejects it. */
+    async function acquireAntigravityMicStream() {
+      const base = { channelCount: 1, echoCancellation: true, noiseSuppression: true };
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: { ...base, voiceIsolation: true } });
+      } catch (err) {
+        const name = err && err.name;
+        if (name === "OverconstrainedError" || name === "TypeError" || err instanceof TypeError) {
+          return await navigator.mediaDevices.getUserMedia({ audio: base });
+        }
+        throw err;
+      }
+    }
+
+    /** AudioContext at the mic track's native rate with a silent sink (avoids Bluetooth A2DP -> HFP flip). */
+    function createCaptureAudioContext(trackRate) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const attempts = [];
+      if (trackRate) attempts.push({ sampleRate: trackRate, sinkId: { type: "none" } });
+      attempts.push({ sinkId: { type: "none" } });
+      if (trackRate) attempts.push({ sampleRate: trackRate });
+      attempts.push(null);
+      let lastErr = null;
+      for (const opts of attempts) {
+        try {
+          return opts ? new AudioCtx(opts) : new AudioCtx();
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error("AudioContext unavailable");
+    }
+
+    /**
+     * Opens mic -> AudioWorklet (`audio-streaming-processor`) emitting 40ms PCM16 frames + RMS.
+     * Falls back to ScriptProcessorNode(4096,1,1) running the identical boxcar kernel.
+     */
+    async function openPcm16Capture(onFrame, onTrackEnded) {
+      const stream = await acquireAntigravityMicStream();
+      let actx = null;
+      let source = null;
+      let node = null;
+      let sink = null;
+      let framer = null;
+      let mode = "audio-worklet";
+      let closed = false;
+      let flushWaiter = null;
+      const deliver = (pcm, rms) => {
+        if (!closed) onFrame(pcm, rms);
+      };
+      try {
+        const track = stream.getAudioTracks()[0];
+        let trackRate = 0;
+        try {
+          trackRate = Number(track && track.getSettings ? track.getSettings().sampleRate : 0) || 0;
+        } catch {}
+        if (track && typeof onTrackEnded === "function") {
+          track.addEventListener("ended", () => {
+            if (!closed) onTrackEnded();
+          });
+        }
+        actx = createCaptureAudioContext(trackRate);
+        if (actx.state === "suspended") await actx.resume().catch(() => {});
+        source = actx.createMediaStreamSource(stream);
+        sink = actx.createGain();
+        sink.gain.value = 0;
+        sink.connect(actx.destination);
+        try {
+          if (!actx.audioWorklet || typeof AudioWorkletNode === "undefined") throw new Error("AudioWorklet unsupported");
+          const url = URL.createObjectURL(new Blob([AUDIO_WORKLET_SOURCE], { type: "text/javascript" }));
+          try {
+            await actx.audioWorklet.addModule(url);
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+          const wNode = new AudioWorkletNode(actx, "audio-streaming-processor", {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [1],
+          });
+          wNode.port.onmessage = (e) => {
+            const d = e.data;
+            if (!d) return;
+            if (d.type === "pcm" && d.buffer) {
+              deliver(new Int16Array(d.buffer), Number(d.rms) || 0);
+            } else if (d.type === "flushed" && flushWaiter) {
+              const w = flushWaiter;
+              flushWaiter = null;
+              w();
+            }
+          };
+          source.connect(wNode);
+          wNode.connect(sink);
+          node = wNode;
+        } catch {
+          mode = "script-processor";
+          framer = new Pcm16BoxcarFramer(actx.sampleRate, deliver, PCM_FRAME_SAMPLES);
+          const proc = actx.createScriptProcessor(4096, 1, 1);
+          proc.onaudioprocess = (e) => {
+            if (closed) return;
+            const ib = e.inputBuffer;
+            const chs = [];
+            for (let c = 0; c < ib.numberOfChannels; c++) chs.push(ib.getChannelData(c));
+            framer.pushBlock(chs);
+          };
+          source.connect(proc);
+          proc.connect(sink);
+          node = proc;
+        }
+      } catch (err) {
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {}
+        if (actx) await actx.close().catch(() => {});
+        throw err;
+      }
+      return {
+        mode,
+        sampleRate: actx.sampleRate,
+        flush: () =>
+          new Promise((resolve) => {
+            if (closed) return resolve();
+            if (framer) {
+              framer.flush();
+              return resolve();
+            }
+            const timer = setTimeout(() => {
+              flushWaiter = null;
+              resolve();
+            }, WORKLET_FLUSH_WAIT_MS);
+            flushWaiter = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+            try {
+              node.port.postMessage({ type: "flush" });
+            } catch {
+              clearTimeout(timer);
+              flushWaiter = null;
+              resolve();
+            }
+          }),
+        close: async () => {
+          if (closed) return;
+          closed = true;
+          try {
+            if (node && node.port) node.port.postMessage({ type: "close" });
+          } catch {}
+          try {
+            if (node) node.disconnect();
+            if (source) source.disconnect();
+            if (sink) sink.disconnect();
+          } catch {}
+          try {
+            stream.getTracks().forEach((t) => t.stop());
+          } catch {}
+          await actx.close().catch(() => {});
+        },
+      };
+    }
+
+    function encodeWav16kMono(chunks, inputSampleRate) {
+      // Same continuous boxcar kernel as the live stream (no `Math.floor(i * ratio)` aliasing).
+      const frames = [];
+      let outLen = 0;
+      const framer = new Pcm16BoxcarFramer(
+        inputSampleRate,
+        (pcm) => {
+          frames.push(pcm);
+          outLen += pcm.length;
+        },
+        16000
+      );
+      for (const c of chunks) framer.pushBlock([c]);
+      framer.flush();
+      if (outLen === 0) {
+        frames.push(new Int16Array(1));
+        outLen = 1;
+      }
+      const targetRate = PCM_TARGET_RATE;
       const buffer = new ArrayBuffer(44 + outLen * 2);
       const view = new DataView(buffer);
       const writeStr = (pos, s) => {
@@ -289,35 +659,14 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       view.setUint16(34, 16, true);
       writeStr(36, "data");
       view.setUint32(40, outLen * 2, true);
-      for (let i = 0; i < outLen; i++) {
-        const srcIdx = Math.min(merged.length - 1, Math.floor(i * ratio));
-        const sample = Math.max(-1, Math.min(1, merged[srcIdx]));
-        view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      let pos = 44;
+      for (const f of frames) {
+        for (let i = 0; i < f.length; i++) {
+          view.setInt16(pos, f[i], true);
+          pos += 2;
+        }
       }
       return new Blob([buffer], { type: "audio/wav" });
-    }
-
-    function encodePcm16kMonoBytes(floatChunks, inputSampleRate) {
-      let totalLen = 0;
-      for (const c of floatChunks) totalLen += c.length;
-      if (totalLen === 0) return new Uint8Array(0);
-      const merged = new Float32Array(totalLen);
-      let off = 0;
-      for (const c of floatChunks) {
-        merged.set(c, off);
-        off += c.length;
-      }
-      const targetRate = 16000;
-      const ratio = inputSampleRate / targetRate;
-      const outLen = Math.max(1, Math.floor(merged.length / ratio));
-      const buf = new ArrayBuffer(outLen * 2);
-      const view = new DataView(buf);
-      for (let i = 0; i < outLen; i++) {
-        const srcIdx = Math.min(merged.length - 1, Math.floor(i * ratio));
-        const s = Math.max(-1, Math.min(1, merged[srcIdx]));
-        view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-      }
-      return new Uint8Array(buf);
     }
 
     function isCjkChar(ch) {
@@ -327,10 +676,18 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         (cp >= 0x4e00 && cp <= 0x9fff) ||
         (cp >= 0x3400 && cp <= 0x4dbf) ||
         (cp >= 0x3000 && cp <= 0x303f) ||
-        (cp >= 0xff01 && cp <= 0xff60)
+        (cp >= 0x3040 && cp <= 0x30ff) ||
+        (cp >= 0xac00 && cp <= 0xd7af) ||
+        (cp >= 0xf900 && cp <= 0xfaff) ||
+        (cp >= 0xff01 && cp <= 0xff60) ||
+        (cp >= 0x20000 && cp <= 0x2fa1f)
       );
     }
 
+    /**
+     * Antigravity `fL(a, b)` joiner: no space between CJK chars, before punctuation / code joiners
+     * (`-` `/` `_` `.` `:` `)` `]` ...) or after opening joiners; single space at CJK<->Latin and Latin<->Latin.
+     */
     function smartJoinVoiceSegments(prev, next) {
       const a = String(prev || "");
       const b = String(next || "");
@@ -339,16 +696,19 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       const lastA = Array.from(a).pop();
       const firstB = Array.from(b)[0];
       if (!lastA || !firstB || /\s/u.test(lastA) || /\s/u.test(firstB)) return a + b;
-      if (/^[.,!?;:)\]\u3001\u3002\uff01\uff09\uff0c\uff1a\uff1b\uff1f]/u.test(firstB)) return a + b;
       if (isCjkChar(lastA) && isCjkChar(firstB)) return a + b;
+      if (/^[-/_.:,!?;%)\]}'"…\u3001\u3002\uff01\uff09\uff0c\uff1a\uff1b\uff1f\u300d\u300f\u3011\u300b]/u.test(firstB)) return a + b;
+      if (/[-/_(\[{@#\u3001\u3002\uff01\uff08\uff0c\uff1a\uff1b\uff1f\u300c\u300e\u3010\u300a]$/u.test(lastA)) return a + b;
       return `${a} ${b}`;
     }
 
     /**
-     * Apply or clear the light-gray preview styling on the exact range [previewStartOffset .. end]
-     * inside DSH's Lexical `[data-composer-input="true"]` editor without mutating Lexical's DOM tree!
+     * Apply or clear the light-gray preview styling on the LAST `grayTailChars` characters of DSH's Lexical
+     * `[data-composer-input="true"]` editor without mutating Lexical's DOM tree. Counting from the end
+     * (voice text is always the draft suffix) removes the `+1`-per-paragraph newline drift that offset
+     * counting from the start had across multi-paragraph Lexical `<p>` blocks.
      */
-    function syncPreviewGrayHighlight(active, basePrefixLength) {
+    function syncPreviewGrayHighlight(active, grayTailChars = 0, emptyBase = false) {
       if (typeof document === "undefined") return;
       const root = document.documentElement;
       if (!active) {
@@ -363,51 +723,420 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       }
 
       root.dataset.dshVoiceActive = "true";
-      if (basePrefixLength === 0) {
+      if (emptyBase) {
         root.dataset.dshVoiceEmptyBase = "true";
       } else {
         delete root.dataset.dshVoiceEmptyBase;
       }
 
-      // Highlight [basePrefixLength .. end] in light-gray via CSS Custom Highlight API
       requestAnimationFrame(() => {
         if (root.dataset.dshVoiceActive !== "true") return;
         try {
           if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") return;
+          if (!(grayTailChars > 0)) {
+            CSS.highlights.delete(HIGHLIGHT_NAME);
+            return;
+          }
           const editor = document.querySelector('[data-composer-seat] [data-composer-input="true"]');
           if (!editor) return;
           const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-          let remaining = basePrefixLength;
-          let startNode = null;
-          let startOffset = 0;
-          let lastNode = null;
-          let lastLen = 0;
+          const textNodes = [];
           let node;
           while ((node = walker.nextNode())) {
-            const len = (node.nodeValue || "").length;
-            lastNode = node;
-            lastLen = len;
-            if (!startNode) {
-              if (remaining <= len) {
-                startNode = node;
-                startOffset = remaining;
-              } else {
-                remaining -= len;
-              }
-            }
+            if ((node.nodeValue || "").length > 0) textNodes.push(node);
           }
-          if (startNode && lastNode) {
-            const range = document.createRange();
-            range.setStart(startNode, startOffset);
-            range.setEnd(lastNode, lastLen);
-            if (!range.collapsed) {
-              CSS.highlights.set(HIGHLIGHT_NAME, new Highlight(range));
-            } else {
-              CSS.highlights.delete(HIGHLIGHT_NAME);
+          if (textNodes.length === 0) {
+            CSS.highlights.delete(HIGHLIGHT_NAME);
+            return;
+          }
+          const lastNode = textNodes[textNodes.length - 1];
+          const lastLen = (lastNode.nodeValue || "").length;
+          let remaining = grayTailChars;
+          let startNode = textNodes[0];
+          let startOffset = 0;
+          for (let i = textNodes.length - 1; i >= 0; i--) {
+            const len = (textNodes[i].nodeValue || "").length;
+            if (remaining <= len) {
+              startNode = textNodes[i];
+              startOffset = len - remaining;
+              break;
             }
+            remaining -= len;
+          }
+          const range = document.createRange();
+          range.setStart(startNode, startOffset);
+          range.setEnd(lastNode, lastLen);
+          if (!range.collapsed) {
+            CSS.highlights.set(HIGHLIGHT_NAME, new Highlight(range));
+          } else {
+            CSS.highlights.delete(HIGHLIGHT_NAME);
           }
         } catch {}
       });
+    }
+
+    // ---- Context biasing: strictly from in-page composer + rendered chat DOM (never disk) ----
+    const recentAssistantTexts = new Map();
+    function rememberAssistantText(messageId, text) {
+      if (!messageId || typeof text !== "string" || !text.trim()) return;
+      recentAssistantTexts.delete(messageId);
+      recentAssistantTexts.set(messageId, text);
+      while (recentAssistantTexts.size > 6) {
+        const oldest = recentAssistantTexts.keys().next().value;
+        recentAssistantTexts.delete(oldest);
+      }
+    }
+
+    function normalizeContextSnippet(raw, maxChars) {
+      const s = String(raw || "")
+        .replace(/[\u200b\u00a0]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return s.length > maxChars ? s.slice(-maxChars) : s;
+    }
+
+    function readRecentDialogueSnippets(limit) {
+      const out = [];
+      try {
+        if (typeof document !== "undefined") {
+          const nodes = Array.from(document.querySelectorAll("[data-chat-flow-kind]"));
+          for (let i = nodes.length - 1; i >= 0 && out.length < limit; i--) {
+            const el = nodes[i];
+            if (el.closest("[data-composer-seat]") || el.closest("[hidden]")) continue;
+            const kind = String(el.getAttribute("data-chat-flow-kind") || "").toLowerCase();
+            let target = "";
+            if (kind === "user" || kind.startsWith("user")) target = "dialogue_history/user_query";
+            else if (kind.includes("assistant") || kind.includes("response") || kind === "text" || kind === "message")
+              target = "dialogue_history/agent_response";
+            else continue;
+            const text = normalizeContextSnippet(el.innerText || el.textContent || "", 500);
+            if (!text) continue;
+            out.unshift({ target, text });
+          }
+        }
+        if (out.length === 0) {
+          const cached = Array.from(recentAssistantTexts.values()).slice(-limit);
+          for (const txt of cached) {
+            const text = normalizeContextSnippet(txt, 500);
+            if (text) out.push({ target: "dialogue_history/agent_response", text });
+          }
+        }
+      } catch {}
+      return out;
+    }
+
+    function collectVoiceBiasContext(draftText) {
+      const items = [];
+      const draft = String(draftText || "");
+      if (draft.trim()) items.push({ target: "current_text_box", text: draft.slice(-2000) });
+      for (const m of readRecentDialogueSnippets(6)) items.push(m);
+      return items;
+    }
+
+    function buildAgyOpenPayload(preCursorText, draftText) {
+      const explicitEn = cfg.lang === "en-US";
+      return {
+        type: "open",
+        preCursorText: String(preCursorText || "").slice(-2000),
+        postCursorText: "",
+        context: collectVoiceBiasContext(draftText),
+        silenceDurationMs: 0,
+        languageCodes: explicitEn ? ["en-US"] : [],
+        languageCodesExplicit: explicitEn,
+      };
+    }
+
+    function sleepMs(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+
+    async function waitUntil(predicate, timeoutMs, intervalMs = 40) {
+      const deadline = Date.now() + timeoutMs;
+      while (!predicate()) {
+        if (Date.now() >= deadline) return false;
+        await sleepMs(intervalMs);
+      }
+      return true;
+    }
+
+    /**
+     * Primary transport: single ordered WebSocket `/_dsh/voice/ws` (binary 40ms PCM16 frames + JSON control).
+     * Emits server JSON events plus synthetic `transport_failed` (before ready) / `closed` (after ready).
+     */
+    function createWsVoiceTransport(payload, on) {
+      const t = { kind: "ws", ready: false, finished: false, ended: false, sid: "", source: "" };
+      let ws = null;
+      let opened = false;
+      let upgradeTimer = null;
+      let readyTimer = null;
+      const clearTimers = () => {
+        clearTimeout(upgradeTimer);
+        clearTimeout(readyTimer);
+      };
+      const fail = (stage, explicit, error) => {
+        if (t.finished) return;
+        t.finished = true;
+        clearTimers();
+        try {
+          if (ws) ws.close();
+        } catch {}
+        on({ type: "transport_failed", stage, explicit: !!explicit, error: error || null });
+      };
+      t.send = (bytes) => {
+        if (!t.ready || t.finished || t.ended || !ws || ws.readyState !== 1) return false;
+        try {
+          ws.send(bytes);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      t.end = () => {
+        if (t.ended || t.finished) return;
+        t.ended = true;
+        try {
+          if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "end" }));
+        } catch {}
+      };
+      t.abort = () => {
+        t.finished = true;
+        clearTimers();
+        try {
+          if (ws) ws.close();
+        } catch {}
+      };
+      try {
+        const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+        ws = new WebSocket(`${scheme}//${location.host}${WS_ROUTE}`);
+        ws.binaryType = "arraybuffer";
+      } catch {
+        setTimeout(() => fail("connect", false), 0);
+        return t;
+      }
+      upgradeTimer = setTimeout(() => {
+        if (!opened) fail("connect", false);
+      }, WS_UPGRADE_TIMEOUT_MS);
+      readyTimer = setTimeout(() => {
+        if (!t.ready) fail(opened ? "ready" : "connect", false);
+      }, TRANSPORT_READY_TIMEOUT_MS);
+      ws.onopen = () => {
+        opened = true;
+        clearTimeout(upgradeTimer);
+        try {
+          ws.send(JSON.stringify(payload));
+        } catch {
+          fail("connect", false);
+        }
+      };
+      ws.onmessage = (ev) => {
+        if (t.finished || typeof ev.data !== "string") return;
+        let msg;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg.type !== "string") return;
+        if (msg.type === "ready") {
+          if (t.ready) return;
+          t.ready = true;
+          clearTimers();
+          t.sid = String(msg.sid || "");
+          t.source = String(msg.source || "");
+          on(msg);
+        } else if (msg.type === "error" && !t.ready) {
+          fail("ready", true, msg);
+        } else if (msg.type === "complete") {
+          t.finished = true;
+          clearTimers();
+          on(msg);
+          try {
+            ws.close(1000);
+          } catch {}
+        } else {
+          on(msg);
+        }
+      };
+      ws.onerror = () => {};
+      ws.onclose = () => {
+        clearTimers();
+        if (t.finished) return;
+        if (!t.ready) {
+          fail(opened ? "ready" : "connect", false);
+          return;
+        }
+        t.finished = true;
+        on({ type: "closed" });
+      };
+      return t;
+    }
+
+    /**
+     * Fallback transport: HTTP SSE `/_dsh/voice/agy-stream/{open,chunk,end}` fed by the SAME 40ms boxcar
+     * PCM16 frames, coalesced into strictly serialized (one-in-flight) ordered POSTs.
+     */
+    function createSseVoiceTransport(payload, on) {
+      const t = { kind: "sse", ready: false, finished: false, ended: false, sid: "", source: "" };
+      const ac = new AbortController();
+      let pending = [];
+      let pendingBytes = 0;
+      let posting = false;
+      let coalesceTimer = null;
+      let drainWaiters = [];
+      const readyTimer = setTimeout(() => {
+        if (!t.ready) fail("ready", false);
+      }, TRANSPORT_READY_TIMEOUT_MS);
+      function fail(stage, explicit, error) {
+        if (t.finished) return;
+        t.finished = true;
+        clearTimeout(readyTimer);
+        clearTimeout(coalesceTimer);
+        try {
+          ac.abort();
+        } catch {}
+        on({ type: "transport_failed", stage, explicit: !!explicit, error: error || null });
+      }
+      const settleDrain = () => {
+        if (posting || pending.length > 0) return;
+        const ws = drainWaiters;
+        drainWaiters = [];
+        ws.forEach((f) => f());
+      };
+      const pump = async () => {
+        clearTimeout(coalesceTimer);
+        coalesceTimer = null;
+        if (posting) return;
+        posting = true;
+        try {
+          while (pending.length > 0 && !ac.signal.aborted) {
+            const batch = pending;
+            pending = [];
+            const body = new Uint8Array(pendingBytes);
+            pendingBytes = 0;
+            let off = 0;
+            for (const f of batch) {
+              body.set(f, off);
+              off += f.byteLength;
+            }
+            await fetch(AGY_CHUNK_ROUTE, {
+              method: "POST",
+              headers: { "Content-Type": "application/octet-stream", "X-Agy-Voice-Sid": t.sid },
+              body,
+            }).catch(() => {});
+          }
+        } finally {
+          posting = false;
+          if (ac.signal.aborted) pending = [];
+          settleDrain();
+        }
+      };
+      t.send = (bytes) => {
+        if (!t.ready || t.finished || t.ended) return false;
+        pending.push(bytes);
+        pendingBytes += bytes.byteLength;
+        if (pendingBytes >= SSE_COALESCE_BYTES) void pump();
+        else if (!coalesceTimer && !posting) coalesceTimer = setTimeout(() => void pump(), SSE_COALESCE_MS);
+        return true;
+      };
+      t.end = () => {
+        if (t.ended || t.finished) return;
+        t.ended = true;
+        void (async () => {
+          if (pending.length > 0 || posting) {
+            await new Promise((r) => {
+              drainWaiters.push(r);
+              void pump();
+            });
+          }
+          if (ac.signal.aborted) return;
+          await fetch(AGY_END_ROUTE, { method: "POST", headers: { "X-Agy-Voice-Sid": t.sid } }).catch(() => {});
+        })();
+      };
+      t.abort = () => {
+        t.finished = true;
+        clearTimeout(readyTimer);
+        clearTimeout(coalesceTimer);
+        try {
+          ac.abort();
+        } catch {}
+      };
+      void (async () => {
+        const { type: _omit, ...openBody } = payload;
+        let res;
+        try {
+          res = await fetch(AGY_OPEN_ROUTE, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(openBody),
+            signal: ac.signal,
+          });
+        } catch {
+          fail("connect", false);
+          return;
+        }
+        if (!res.ok || !res.body) {
+          let errEvt = null;
+          try {
+            const b = await res.json();
+            if (b && b.error) errEvt = { type: "error", code: String(b.error.code || ""), message: String(b.error.message || "") };
+          } catch {}
+          fail("ready", !!errEvt, errEvt);
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let textBuf = "";
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            textBuf += decoder.decode(value, { stream: true });
+            let boundary;
+            while ((boundary = textBuf.indexOf("\n\n")) !== -1) {
+              const rawEvent = textBuf.slice(0, boundary);
+              textBuf = textBuf.slice(boundary + 2);
+              for (const line of rawEvent.split("\n")) {
+                if (!line.startsWith("data:")) continue;
+                const jsonStr = line.slice(5).trim();
+                if (!jsonStr) continue;
+                let evt;
+                try {
+                  evt = JSON.parse(jsonStr);
+                } catch {
+                  continue;
+                }
+                if (!evt || typeof evt.type !== "string" || t.finished) continue;
+                if (evt.type === "ready") {
+                  if (t.ready || !evt.sid) continue;
+                  t.ready = true;
+                  clearTimeout(readyTimer);
+                  t.sid = String(evt.sid);
+                  t.source = String(evt.source || "");
+                  on(evt);
+                } else if (evt.type === "error" && !t.ready) {
+                  fail("ready", true, evt);
+                  return;
+                } else if (evt.type === "complete" || evt.type === "stream_end") {
+                  t.finished = true;
+                  clearTimeout(readyTimer);
+                  on({ type: "complete", via: evt.type });
+                  return;
+                } else {
+                  on(evt);
+                }
+              }
+            }
+          }
+        } catch {}
+        if (t.finished) return;
+        if (!t.ready) {
+          fail("ready", false);
+          return;
+        }
+        t.finished = true;
+        on({ type: "closed" });
+      })();
+      return t;
     }
 
     function readLiveLexicalOrTextareaDraft() {
@@ -477,6 +1206,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       let recSeq = 0;
       let busy = false;
       let errorMsg = "";
+      let activeSource = "";
       let recognizer = null;
       let localRec = null;
 
@@ -498,13 +1228,13 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         }
       }
 
-      function flashError(msg) {
+      function flashError(msg, durationMs = 5200) {
         errorMsg = msg;
         if (errorTimer) clearTimeout(errorTimer);
         errorTimer = setTimeout(() => {
           errorMsg = "";
           emit();
-        }, 4200);
+        }, durationMs);
         emit();
       }
 
@@ -513,24 +1243,42 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         return baseDraftBeforeVoice + baseSeparator + voicePart;
       }
 
+      /**
+       * Bug 3C fix:
+       * - Empty `isFinal: true` NEVER wipes a non-empty `liveInterimSegment` — commit it first!
+       * - Empty `isFinal: false` NEVER blanks an existing non-empty `liveInterimSegment`.
+       */
+      function applyTranscriptionEvent(rawText, isFinal) {
+        const trimmed = String(rawText || "").trim();
+        if (isFinal) {
+          if (trimmed) {
+            committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, trimmed);
+          } else if (liveInterimSegment.trim()) {
+            committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment.trim());
+          }
+          liveInterimSegment = "";
+        } else if (trimmed) {
+          liveInterimSegment = trimmed;
+        }
+      }
+
       function pushLivePreviewToComposer(isStillPreview, allowAutoSend = false) {
         if (!sessionBridge) {
-          syncPreviewGrayHighlight(false, 0);
+          syncPreviewGrayHighlight(false, 0, false);
           return;
         }
         const spoken = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment).trim();
         const combined = buildCombinedDraft(spoken);
-        const prefixLen = baseDraftBeforeVoice.length + (spoken ? baseSeparator.length : 0);
 
         if (typeof sessionBridge.setDraft === "function") {
           sessionBridge.setDraft(combined);
         }
 
         if (isStillPreview) {
-          syncPreviewGrayHighlight(true, prefixLen);
+          syncPreviewGrayHighlight(true, spoken.length, baseDraftBeforeVoice.length === 0);
         } else {
           // Solidify all light-gray preview characters into pure white (#f9fafb)!
-          syncPreviewGrayHighlight(false, 0);
+          syncPreviewGrayHighlight(false, 0, false);
           if (typeof document !== "undefined") {
             const editor = document.querySelector('[data-composer-seat] [data-composer-input="true"]');
             if (editor) editor.focus({ preventScroll: true });
@@ -548,17 +1296,23 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         }
       }
 
+      function formatAgyErrorNotice(errEvt) {
+        const code = String((errEvt && errEvt.code) || "").toLowerCase();
+        if (code === "standby_auth_required") return AGY_STANDBY_AUTH_MSG;
+        const detail = errEvt && typeof errEvt.message === "string" ? errEvt.message.trim() : "";
+        if (detail && detail.includes("Antigravity")) return detail;
+        return detail ? `${AGY_UNAVAILABLE_MSG}（${detail}）` : AGY_UNAVAILABLE_MSG;
+      }
+
       /**
-       * Local Sliding-Window Streaming WAV Fallback:
-       * Transcribes accumulated audio every ~1.2s while speaking so light-gray preview words
-       * jump into the input box live even when Web Speech API is unavailable, then commits white on stop!
+       * Manual-only Windows Offline WAV Streaming (`cfg.engine === "local"` ONLY; never invoked in `auto` mode).
+       * Uses the same anti-aliased boxcar `encodeWav16kMono` kernel and silent GainNode sink.
        */
       async function startLocalStreamingCapture(mySeq) {
-        const preservedBrowserPrefix = committedVoiceSegments;
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           if (mySeq === recSeq) {
             starting = false;
-            syncPreviewGrayHighlight(false, 0);
+            syncPreviewGrayHighlight(false, 0, false);
             flashError("当前浏览器未授予麦克风权限");
           }
           return;
@@ -566,29 +1320,38 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         if (mySeq === recSeq) {
           starting = true;
           stopRequestedDuringStart = false;
+          emit();
         }
         let stream = null;
         let actx = null;
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream = await acquireAntigravityMicStream();
           if (stopRequestedDuringStart || mySeq !== recSeq) {
             stream.getTracks().forEach((t) => t.stop());
             if (mySeq === recSeq) {
               starting = false;
-              syncPreviewGrayHighlight(false, 0);
+              syncPreviewGrayHighlight(false, 0, false);
+              emit();
             }
             return;
           }
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          actx = new AudioCtx();
+          const track = stream.getAudioTracks()[0];
+          let trackRate = 0;
+          try {
+            trackRate = Number(track && track.getSettings ? track.getSettings().sampleRate : 0) || 0;
+          } catch {}
+          actx = createCaptureAudioContext(trackRate);
+          if (actx.state === "suspended") await actx.resume().catch(() => {});
           const sr = actx.sampleRate || 48000;
           const maxSamples = sr * MAX_LOCAL_RECORD_SECONDS;
-          const windowSegmentSamples = sr * 18; // roll 18s segments so uploads stay < 600 KB
+          const windowSegmentSamples = sr * 18;
           let capturedSamples = 0;
           let windowSamples = 0;
-          let rolledLocalPrefix = preservedBrowserPrefix;
+          let rolledLocalPrefix = committedVoiceSegments;
           const source = actx.createMediaStreamSource(stream);
           const proc = actx.createScriptProcessor(4096, 1, 1);
+          const silentSink = actx.createGain();
+          silentSink.gain.value = 0;
           let pcmChunks = [];
           let partialInFlight = false;
 
@@ -605,7 +1368,8 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
             }
           };
           source.connect(proc);
-          proc.connect(actx.destination);
+          proc.connect(silentSink);
+          silentSink.connect(actx.destination);
 
           const runPartialTranscribe = async (finalizeWhite, allowAutoSend) => {
             if (mySeq !== recSeq) return;
@@ -627,6 +1391,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
               headers: {
                 "Content-Type": "audio/wav",
                 "X-Voice-Lang": cfg.lang || "zh-CN",
+                "X-Voice-Engine": "local",
               },
               body: wavBlob,
             });
@@ -634,17 +1399,17 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
             if (mySeq !== recSeq) return;
             const piece = res.ok && body.ok && typeof body.text === "string" ? body.text.trim() : "";
             if (shouldRollWindow && piece) {
-              rolledLocalPrefix = (rolledLocalPrefix ? `${rolledLocalPrefix} ` : "") + piece;
+              rolledLocalPrefix = smartJoinVoiceSegments(rolledLocalPrefix, piece);
               committedVoiceSegments = rolledLocalPrefix;
               liveInterimSegment = "";
               pushLivePreviewToComposer(true, false);
             } else if (finalizeWhite) {
-              committedVoiceSegments = ((rolledLocalPrefix ? `${rolledLocalPrefix} ` : "") + (piece || liveInterimSegment)).trim();
+              committedVoiceSegments = smartJoinVoiceSegments(rolledLocalPrefix, piece || liveInterimSegment).trim();
               liveInterimSegment = "";
               pushLivePreviewToComposer(false, allowAutoSend);
             } else if (piece && listening && !userStopped) {
               committedVoiceSegments = rolledLocalPrefix;
-              liveInterimSegment = (rolledLocalPrefix ? " " : "") + piece;
+              liveInterimSegment = piece;
               pushLivePreviewToComposer(true, false);
             }
           };
@@ -663,6 +1428,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
               try {
                 proc.disconnect();
                 source.disconnect();
+                silentSink.disconnect();
                 stream.getTracks().forEach((t) => t.stop());
                 void actx.close().catch(() => {});
               } catch {}
@@ -675,6 +1441,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
               try {
                 proc.disconnect();
                 source.disconnect();
+                silentSink.disconnect();
                 stream.getTracks().forEach((t) => t.stop());
                 await actx.close().catch(() => {});
                 await runPartialTranscribe(true, allowAutoSend);
@@ -683,7 +1450,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
               } finally {
                 if (mySeq === recSeq) {
                   busy = false;
-                  syncPreviewGrayHighlight(false, 0);
+                  syncPreviewGrayHighlight(false, 0, false);
                   localRec = null;
                   emit();
                 }
@@ -691,11 +1458,12 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
             },
           };
 
+          activeSource = "windows_local";
           starting = false;
           listening = true;
           busy = false;
           errorMsg = "";
-          syncPreviewGrayHighlight(true, baseDraftBeforeVoice.length);
+          syncPreviewGrayHighlight(true, 0, baseDraftBeforeVoice.length === 0);
           emit();
         } catch (err) {
           if (stream) {
@@ -712,330 +1480,362 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
             starting = false;
             listening = false;
             busy = false;
-            syncPreviewGrayHighlight(false, 0);
+            syncPreviewGrayHighlight(false, 0, false);
             flashError(`麦克风启动失败：${err?.message || err}`);
           }
         }
       }
 
       /**
-       * Priority #0 Engine: Exact Antigravity Bilingual Streaming Speech Engine (`StreamAudioTranscription`)
-       * Streams 16kHz s16le PCM to Antigravity's local LanguageServer and receives real-time bilingual
-       * Chinese + English mixed interim/final transcripts over SSE — 100% identical accuracy & behavior to Antigravity!
+       * Method 1 Engine (ONLY engine used in `auto` and `antigravity` modes):
+       * 1. Starts Mic + 1:1 Antigravity AudioWorklet boxcar 40ms PCM16 capture FIRST -> buffers opening words in `preReadyFrames`!
+       * 2. Connects single ordered WebSocket `/_dsh/voice/ws` (falls back to HTTP SSE `/_dsh/voice/agy-stream/*` ONLY if WS upgrade fails).
+       * 3. Rolls over seamlessly on `go_away` using a rolling 1.5s ring buffer.
+       * 4. On stop: 500ms stop-tail padding when recent RMS >= 0.008 -> flush worklet (<=180ms) -> send `{ type: 'end' }` ->
+       *    keep processing incoming `transcription` (`isFinal: false` + `isFinal: true` second-pass rescoring) up to 4500ms until `complete`.
+       * 5. ZERO silent fallback to monolingual Chinese SODA / Windows System.Speech!
        */
       async function startAntigravityLiveStreaming(mySeq) {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          if (cfg.engine === "auto") {
-            await startOnDeviceBrowserStreaming(mySeq);
-            return;
-          }
           if (mySeq === recSeq) {
             starting = false;
-            syncPreviewGrayHighlight(false, 0);
+            listening = false;
+            syncPreviewGrayHighlight(false, 0, false);
             flashError("当前浏览器未授予麦克风权限");
           }
           return;
         }
 
-        let stream = null;
-        let actx = null;
-        const sseAbort = new AbortController();
-        const openTimeout = setTimeout(() => {
-          try {
-            sseAbort.abort();
-          } catch {}
-        }, 6500);
+        let capture = null;
+        let captureClosed = false;
+        let transport = null;
+        let transportMode = "ws";
+        let preReadyFrames = [];
+        const ringFrames = [];
+        let lastSpeechAt = 0;
+        let rollingOver = false;
+        let finalizing = false;
+        let acceptingTranscripts = true;
+        let finalizedDone = false;
+        let unexpectedReconnects = 0;
+        let completeWaiter = null;
+
+        const notifyComplete = () => {
+          if (completeWaiter) {
+            const fn = completeWaiter;
+            completeWaiter = null;
+            fn();
+          }
+        };
+
+        const pushRingFrame = (bytes) => {
+          ringFrames.push(bytes);
+          if (ringFrames.length > RING_MAX_FRAMES) ringFrames.shift();
+        };
+
+        const pushPreReadyFrame = (bytes) => {
+          if (preReadyFrames.length >= PRE_READY_MAX_FRAMES) preReadyFrames.shift();
+          preReadyFrames.push(bytes);
+        };
+
+        const flushPreReadyToTransport = () => {
+          if (!transport || !transport.ready || transport.finished || transport.ended) return;
+          while (preReadyFrames.length > 0) {
+            const next = preReadyFrames.shift();
+            if (!transport.send(next)) {
+              preReadyFrames.unshift(next);
+              break;
+            }
+          }
+        };
+
+        const abortAllResources = () => {
+          acceptingTranscripts = false;
+          finalizedDone = true;
+          captureClosed = true;
+          notifyComplete();
+          if (transport) {
+            const curT = transport;
+            transport = null;
+            curT.abort();
+          }
+          if (capture) {
+            const curC = capture;
+            capture = null;
+            void curC.close().catch(() => {});
+          }
+        };
+
+        const failAndStop = (noticeMsg) => {
+          if (mySeq !== recSeq || finalizedDone) return;
+          if (localRec) localRec = null;
+          abortAllResources();
+          starting = false;
+          listening = false;
+          busy = false;
+          if (liveInterimSegment.trim()) {
+            committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment.trim());
+            liveInterimSegment = "";
+          }
+          pushLivePreviewToComposer(false, false);
+          syncPreviewGrayHighlight(false, 0, false);
+          if (noticeMsg) flashError(noticeMsg, 7000);
+          else emit();
+        };
+
+        const onPcmFrame = (int16Pcm, rms) => {
+          if (captureClosed || mySeq !== recSeq) return;
+          if (!listening && !finalizing) return;
+          const bytes = new Uint8Array(int16Pcm.buffer, int16Pcm.byteOffset, int16Pcm.byteLength);
+          if (rms >= SPEECH_RMS_THRESHOLD) lastSpeechAt = Date.now();
+          pushRingFrame(bytes);
+          if (transport && transport.ready && !transport.finished && !transport.ended && preReadyFrames.length === 0) {
+            if (!transport.send(bytes)) pushPreReadyFrame(bytes);
+          } else {
+            pushPreReadyFrame(bytes);
+          }
+        };
+
+        const buildCurrentOpenPayload = () => {
+          const curSpoken = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment).trim();
+          const curDraft = buildCombinedDraft(curSpoken);
+          return buildAgyOpenPayload(curDraft, curDraft);
+        };
+
+        const rolloverSession = (modeToUse) => {
+          if (finalizing || userStopped || mySeq !== recSeq) return;
+          rollingOver = true;
+          if (liveInterimSegment.trim()) {
+            committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment.trim());
+            liveInterimSegment = "";
+            pushLivePreviewToComposer(true, false);
+          }
+          if (transport) {
+            const oldT = transport;
+            transport = null;
+            oldT.abort();
+          }
+          const carry = ringFrames.slice();
+          preReadyFrames = carry.concat(preReadyFrames).slice(-PRE_READY_MAX_FRAMES);
+          rollingOver = false;
+          connectTransport(modeToUse);
+        };
+
+        function connectTransport(mode) {
+          if (mySeq !== recSeq || finalizedDone) return;
+          transportMode = mode;
+          const payload = buildCurrentOpenPayload();
+          const createFn = mode === "ws" ? createWsVoiceTransport : createSseVoiceTransport;
+          const inst = createFn(payload, (evt) => {
+            if (mySeq !== recSeq || inst !== transport) return;
+
+            if (evt.type === "ready") {
+              activeSource = String(evt.source || inst.source || activeSource || "ide_live");
+              unexpectedReconnects = 0;
+              flushPreReadyToTransport();
+              emit();
+              return;
+            }
+
+            if (evt.type === "transcription") {
+              if (!acceptingTranscripts) return;
+              applyTranscriptionEvent(evt.text, Boolean(evt.isFinal));
+              if (!finalizedDone) {
+                pushLivePreviewToComposer(true, false);
+                emit();
+              }
+              return;
+            }
+
+            if (evt.type === "go_away") {
+              if (!finalizing && !userStopped && listening) {
+                rolloverSession(transportMode);
+              }
+              return;
+            }
+
+            if (evt.type === "complete") {
+              if (finalizing) {
+                notifyComplete();
+              } else if (!userStopped && listening) {
+                // Unexpected early upstream completion -> solidify gracefully without losing words.
+                failAndStop("");
+              }
+              return;
+            }
+
+            if (evt.type === "transport_failed") {
+              // If WS upgrade/connect failed without an explicit server error, cleanly fall back to HTTP SSE!
+              if (mode === "ws" && !evt.explicit && !finalizedDone) {
+                transport = null;
+                connectTransport("sse");
+                return;
+              }
+              if (finalizing) {
+                notifyComplete();
+                return;
+              }
+              failAndStop(formatAgyErrorNotice(evt.error));
+              return;
+            }
+
+            if (evt.type === "error") {
+              if (finalizing) {
+                notifyComplete();
+                return;
+              }
+              failAndStop(formatAgyErrorNotice(evt));
+              return;
+            }
+
+            if (evt.type === "closed") {
+              if (rollingOver) return;
+              if (finalizing) {
+                notifyComplete();
+                return;
+              }
+              if (!userStopped && listening) {
+                if (unexpectedReconnects < MAX_LOSS_RECONNECTS) {
+                  unexpectedReconnects += 1;
+                  rolloverSession(transportMode);
+                } else {
+                  failAndStop(AGY_UNAVAILABLE_MSG);
+                }
+              }
+            }
+          });
+          transport = inst;
+        }
 
         try {
-          const [mediaStream, sseRes] = await Promise.all([
-            navigator.mediaDevices.getUserMedia({
-              audio: {
-                channelCount: 1,
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true,
-              },
-            }),
-            fetch(AGY_OPEN_ROUTE, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ preCursorText: baseDraftBeforeVoice }),
-              signal: sseAbort.signal,
-            }).catch(() => null),
-          ]);
-          clearTimeout(openTimeout);
-
-          stream = mediaStream;
-
-          if (stopRequestedDuringStart || mySeq !== recSeq) {
-            sseAbort.abort();
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-
-          if (!sseRes || !sseRes.ok || !sseRes.body) {
-            stream.getTracks().forEach((t) => t.stop());
-            stream = null;
-            if (cfg.engine === "auto") {
-              await startOnDeviceBrowserStreaming(mySeq);
-              return;
+          // STEP 1: Open Mic + AudioWorklet FIRST (never times out network on mic permission prompt!).
+          capture = await openPcm16Capture(onPcmFrame, () => {
+            if (mySeq === recSeq && listening && !userStopped) {
+              failAndStop("麦克风输入意外断开");
             }
-            if (mySeq === recSeq) {
-              starting = false;
-              listening = false;
-              syncPreviewGrayHighlight(false, 0);
-              flashError("未检测到运行中的 Antigravity 语音服务，可切换为「自动（优先 Antigravity + 本机兜底）」");
-            }
-            return;
-          }
-
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          actx = new AudioCtx();
-          const sr = actx.sampleRate || 48000;
-          const source = actx.createMediaStreamSource(stream);
-          const proc = actx.createScriptProcessor(4096, 1, 1);
-
-          let agySid = "";
-          let floatBuffer = [];
-          let bufferedSamples = 0;
-          const flushThresholdSamples = Math.max(2048, Math.floor(sr * 0.16));
-          const preReadyPcmQueue = [];
-          let sendChain = Promise.resolve();
-          let resolveCompleteEvent;
-          const completeEventPromise = new Promise((r) => {
-            resolveCompleteEvent = r;
           });
-
-          const handleUnexpectedStreamLoss = (reasonMsg) => {
-            if (userStopped || mySeq !== recSeq) return;
-            if (!agySid && cfg.engine === "auto") {
-              if (localRec) {
-                const cur = localRec;
-                localRec = null;
-                cur.abortNow();
-              }
-              resolveCompleteEvent();
-              void startOnDeviceBrowserStreaming(mySeq);
-              return;
-            }
-            if (localRec) {
-              const cur = localRec;
-              localRec = null;
-              cur.abortNow();
-            }
-            listening = false;
-            starting = false;
-            pushLivePreviewToComposer(false, false);
-            syncPreviewGrayHighlight(false, 0);
-            emit();
-            if (reasonMsg) flashError(reasonMsg);
-          };
-
-          const readyGuardTimer = setTimeout(() => {
-            if (!agySid && !userStopped && mySeq === recSeq) {
-              handleUnexpectedStreamLoss("Antigravity 语音流握手超时，已停止录音");
-            }
-          }, 7000);
-
-          const enqueuePcmBytes = (pcmBytes) => {
-            if (!pcmBytes || pcmBytes.byteLength === 0) return;
-            if (!agySid) {
-              if (preReadyPcmQueue.length < 64) preReadyPcmQueue.push(pcmBytes);
-              return;
-            }
-            const sidNow = agySid;
-            sendChain = sendChain
-              .then(() =>
-                fetch(AGY_CHUNK_ROUTE, {
-                  method: "POST",
-                  headers: {
-                    "Content-Type": "application/octet-stream",
-                    "X-Agy-Voice-Sid": sidNow,
-                  },
-                  body: pcmBytes,
-                }).catch(() => {})
-              )
-              .catch(() => {});
-          };
-
-          const flushBufferedAudio = () => {
-            if (floatBuffer.length === 0) return;
-            const chunks = floatBuffer;
-            floatBuffer = [];
-            bufferedSamples = 0;
-            const pcmBytes = encodePcm16kMonoBytes(chunks, sr);
-            enqueuePcmBytes(pcmBytes);
-          };
-
-          proc.onaudioprocess = (e) => {
-            if (!listening || mySeq !== recSeq) return;
-            const ch = new Float32Array(e.inputBuffer.getChannelData(0));
-            floatBuffer.push(ch);
-            bufferedSamples += ch.length;
-            if (bufferedSamples >= flushThresholdSamples) {
-              flushBufferedAudio();
-            }
-          };
-
-          source.connect(proc);
-          proc.connect(actx.destination);
-
-          (async () => {
-            const reader = sseRes.body.getReader();
-            const decoder = new TextDecoder();
-            let sseTextBuf = "";
-            try {
-              for (;;) {
-                const { value, done } = await reader.read();
-                if (done) break;
-                sseTextBuf += decoder.decode(value, { stream: true });
-                let boundary;
-                while ((boundary = sseTextBuf.indexOf("\n\n")) !== -1) {
-                  const rawEvent = sseTextBuf.slice(0, boundary);
-                  sseTextBuf = sseTextBuf.slice(boundary + 2);
-                  for (const line of rawEvent.split("\n")) {
-                    if (!line.startsWith("data:")) continue;
-                    const jsonStr = line.slice(5).trim();
-                    if (!jsonStr) continue;
-                    let evt;
-                    try {
-                      evt = JSON.parse(jsonStr);
-                    } catch {
-                      continue;
-                    }
-                    if (mySeq !== recSeq) return;
-
-                    if (evt.type === "ready" && evt.sid) {
-                      clearTimeout(readyGuardTimer);
-                      agySid = evt.sid;
-                      while (preReadyPcmQueue.length > 0) {
-                        enqueuePcmBytes(preReadyPcmQueue.shift());
-                      }
-                    } else if (evt.type === "transcription") {
-                      const seg = String(evt.text || "");
-                      if (evt.isFinal) {
-                        if (seg.trim()) {
-                          committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, seg.trim());
-                        }
-                        liveInterimSegment = "";
-                      } else {
-                        liveInterimSegment = seg;
-                      }
-                      if (listening && !userStopped) {
-                        pushLivePreviewToComposer(true, false);
-                        emit();
-                      }
-                    } else if (evt.type === "error") {
-                      clearTimeout(readyGuardTimer);
-                      handleUnexpectedStreamLoss(`语音服务提示：${evt.message || "流已关闭"}`);
-                      resolveCompleteEvent();
-                      return;
-                    } else if (evt.type === "complete" || evt.type === "stream_end") {
-                      clearTimeout(readyGuardTimer);
-                      if (!userStopped) {
-                        handleUnexpectedStreamLoss("");
-                      }
-                      resolveCompleteEvent();
-                      return;
-                    }
-                  }
-                }
-              }
-              clearTimeout(readyGuardTimer);
-              if (!userStopped && listening && mySeq === recSeq) {
-                handleUnexpectedStreamLoss("语音流连接已断开");
-              }
-            } catch {
-              clearTimeout(readyGuardTimer);
-              if (!userStopped && listening && mySeq === recSeq) {
-                handleUnexpectedStreamLoss("语音流连接异常中断");
-              }
-            } finally {
-              clearTimeout(readyGuardTimer);
-              resolveCompleteEvent();
-            }
-          })();
-
-          localRec = {
-            abortNow: () => {
-              clearTimeout(readyGuardTimer);
-              sseAbort.abort();
-              try {
-                proc.disconnect();
-                source.disconnect();
-                stream.getTracks().forEach((t) => t.stop());
-                void actx.close().catch(() => {});
-              } catch {}
-            },
-            stopAndFinalize: async (allowAutoSend = false) => {
-              listening = false;
-              busy = true;
-              emit();
-              try {
-                flushBufferedAudio();
-                proc.disconnect();
-                source.disconnect();
-                stream.getTracks().forEach((t) => t.stop());
-                await actx.close().catch(() => {});
-                await sendChain;
-                if (agySid) {
-                  await fetch(AGY_END_ROUTE, {
-                    method: "POST",
-                    headers: { "X-Agy-Voice-Sid": agySid },
-                  }).catch(() => {});
-                  await Promise.race([completeEventPromise, new Promise((r) => setTimeout(r, 950))]);
-                }
-              } catch {
-                // ignore tail errors
-              } finally {
-                sseAbort.abort();
-                if (mySeq === recSeq) {
-                  committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment).trim();
-                  liveInterimSegment = "";
-                  busy = false;
-                  localRec = null;
-                  pushLivePreviewToComposer(false, allowAutoSend);
-                  emit();
-                }
-              }
-            },
-          };
-
-          starting = false;
-          listening = true;
-          busy = false;
-          errorMsg = "";
-          syncPreviewGrayHighlight(true, baseDraftBeforeVoice.length);
-          emit();
         } catch (err) {
-          sseAbort.abort();
-          if (stream) {
-            try {
-              stream.getTracks().forEach((t) => t.stop());
-            } catch {}
-          }
-          if (actx) {
-            try {
-              await actx.close();
-            } catch {}
-          }
           if (mySeq === recSeq) {
-            if (cfg.engine === "auto" && !userStopped) {
-              await startOnDeviceBrowserStreaming(mySeq);
-              return;
-            }
             starting = false;
             listening = false;
             busy = false;
-            syncPreviewGrayHighlight(false, 0);
-            flashError(`语音启动失败：${err?.message || err}`);
+            syncPreviewGrayHighlight(false, 0, false);
+            flashError(`麦克风启动失败：${err?.message || err}`);
           }
+          return;
         }
+
+        if (stopRequestedDuringStart || userStopped || mySeq !== recSeq) {
+          abortAllResources();
+          if (mySeq === recSeq) {
+            starting = false;
+            listening = false;
+            busy = false;
+            syncPreviewGrayHighlight(false, 0, false);
+            emit();
+          }
+          return;
+        }
+
+        localRec = {
+          abortNow: () => {
+            abortAllResources();
+          },
+          stopAndFinalize: async (allowAutoSend = true) => {
+            if (finalizing) return;
+            finalizing = true;
+            listening = false;
+            busy = true;
+            emit();
+
+            try {
+              // 500ms stop-tail padding if speech energy (rms >= 0.008) was detected within the last 500ms
+              const sinceSpeech = lastSpeechAt > 0 ? Date.now() - lastSpeechAt : Infinity;
+              if (sinceSpeech < STOP_TAIL_PAD_MS && capture && !captureClosed) {
+                await sleepMs(STOP_TAIL_PAD_MS);
+              }
+              if (mySeq !== recSeq) return;
+
+              // Flush remaining <640-sample tail from AudioWorklet (<=180ms), then close mic capture.
+              if (capture && !captureClosed) {
+                await capture.flush();
+                captureClosed = true;
+                const curC = capture;
+                capture = null;
+                await curC.close().catch(() => {});
+              }
+              if (mySeq !== recSeq) return;
+
+              // If user clicked stop during WS/SSE handshake, wait briefly so opening words still deliver.
+              if (transport && !transport.ready && !transport.finished) {
+                await waitUntil(() => mySeq !== recSeq || !transport || transport.ready || transport.finished, 3500, 35);
+              }
+              if (mySeq !== recSeq) return;
+
+              if (transport && transport.ready && !transport.finished) {
+                flushPreReadyToTransport();
+                const completePromise = new Promise((resolve) => {
+                  completeWaiter = resolve;
+                });
+                transport.end();
+                // Keep receiving `transcription` frames (`isFinal: false` and `isFinal: true` second-pass rescoring!)
+                // for up to 4,500ms until `{ type: 'complete' }` arrives.
+                await Promise.race([completePromise, sleepMs(COMPLETE_WAIT_MS)]);
+              }
+            } catch {
+              // preserve any transcript already received
+            } finally {
+              acceptingTranscripts = false;
+              finalizedDone = true;
+              notifyComplete();
+              if (transport) {
+                const curT = transport;
+                transport = null;
+                curT.abort();
+              }
+              if (capture) {
+                const curC = capture;
+                capture = null;
+                await curC.close().catch(() => {});
+              }
+              if (mySeq === recSeq) {
+                if (liveInterimSegment.trim()) {
+                  committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment.trim());
+                  liveInterimSegment = "";
+                }
+                busy = false;
+                localRec = null;
+                pushLivePreviewToComposer(false, allowAutoSend);
+                emit();
+              }
+            }
+          },
+        };
+
+        // Mic stream is live -> turn mic button solid pulsing red immediately & begin buffering PCM!
+        starting = false;
+        listening = true;
+        busy = false;
+        errorMsg = "";
+        syncPreviewGrayHighlight(true, 0, baseDraftBeforeVoice.length === 0);
+        emit();
+
+        // STEP 2: Open WebSocket `/_dsh/voice/ws` (falls back to HTTP SSE ONLY on WS upgrade failure).
+        connectTransport("ws");
       }
+
+      /**
+       * Manual-only Chrome On-Device SODA (`cfg.engine === "browser"` ONLY; never invoked in `auto` mode).
+       */
       async function startOnDeviceBrowserStreaming(mySeq) {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
-          await startLocalStreamingCapture(mySeq);
+          if (mySeq === recSeq) {
+            starting = false;
+            listening = false;
+            syncPreviewGrayHighlight(false, 0, false);
+            flashError("当前浏览器不支持本机离线语音识别 (SODA)，建议使用「自动 · 同源双语」引擎");
+          }
           return;
         }
 
@@ -1056,15 +1856,11 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
 
         const probeRec = new SR();
         if (!useProcessLocally || !("processLocally" in probeRec)) {
-          if (cfg.engine === "auto") {
-            await startLocalStreamingCapture(mySeq);
-            return;
-          }
           if (mySeq === recSeq) {
             starting = false;
             listening = false;
-            syncPreviewGrayHighlight(false, 0);
-            flashError("本机浏览器离线语音包尚未就绪，建议切换为「自动本机流式引擎」");
+            syncPreviewGrayHighlight(false, 0, false);
+            flashError("本机浏览器离线语音包尚未就绪，建议使用「自动 · 同源双语」引擎");
           }
           return;
         }
@@ -1081,39 +1877,8 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           }
           recognizer = rec;
 
-          let switchedToFallback = false;
-          let gotAnyEvent = false;
-
-          // 3.2s network-hang watchdog ONLY when remote recognition is used (`useProcessLocally === false`)
-          const remoteWatchdog = !useProcessLocally && cfg.engine === "auto"
-            ? setTimeout(() => {
-                if (!gotAnyEvent && listening && !userStopped && recognizer === rec && mySeq === recSeq) {
-                  // Remote Google speech socket is hanging silently — switch seamlessly to local streaming!
-                  switchedToFallback = true;
-                  recognizer = null;
-                  try {
-                    rec.abort();
-                  } catch {}
-                  void startLocalStreamingCapture(mySeq);
-                }
-              }, 3200)
-            : null;
-
-          rec.onaudiostart = () => {
-            // Audio capture confirmed; if remote still produces neither soundstart nor result on network block,
-            // onerror('network') or user speech will trigger.
-          };
-
-          rec.onspeechstart = () => {
-            gotAnyEvent = true;
-            if (remoteWatchdog) clearTimeout(remoteWatchdog);
-          };
-
           rec.onresult = (event) => {
-            gotAnyEvent = true;
-            if (remoteWatchdog) clearTimeout(remoteWatchdog);
             if (mySeq !== recSeq || userStopped) return;
-
             let newlyFinal = "";
             let currentInterim = "";
             for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -1122,47 +1887,35 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
               if (r.isFinal) newlyFinal += seg;
               else currentInterim += seg;
             }
-            if (newlyFinal) {
-              committedVoiceSegments += newlyFinal;
+            if (newlyFinal.trim()) {
+              committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, newlyFinal.trim());
             }
-            liveInterimSegment = currentInterim;
-            // Stream directly into the DSH input box in light-gray preview!
-            pushLivePreviewToComposer(true);
+            if (currentInterim.trim() || !newlyFinal.trim()) {
+              liveInterimSegment = currentInterim.trim();
+            }
+            pushLivePreviewToComposer(true, false);
             emit();
           };
 
           rec.onerror = (ev) => {
-            if (remoteWatchdog) clearTimeout(remoteWatchdog);
             if (mySeq !== recSeq) return;
             const code = ev && ev.error ? String(ev.error) : "unknown";
             if (recognizer === rec) recognizer = null;
-
-            if (!userStopped && (code === "network" || code === "service-not-allowed" || code === "language-not-supported") && cfg.engine === "auto") {
-              switchedToFallback = true;
-              void startLocalStreamingCapture(mySeq);
-              return;
-            }
-            if (!userStopped && code === "no-speech") {
-              // Keep voice mode alive while red mic button is active (just like Antigravity!)
-              return;
-            }
+            if (!userStopped && code === "no-speech") return;
             if (!userStopped && code !== "aborted") {
               listening = false;
-              syncPreviewGrayHighlight(false, 0);
-              flashError(`语音识别异常 (${code})`);
+              syncPreviewGrayHighlight(false, 0, false);
+              flashError(`浏览器离线语音识别异常 (${code})`);
             }
           };
 
           rec.onend = () => {
-            if (remoteWatchdog) clearTimeout(remoteWatchdog);
-            if (mySeq !== recSeq || switchedToFallback) return;
+            if (mySeq !== recSeq) return;
             if (!userStopped && listening) {
-              // User paused briefly between sentences while red mic is still active:
-              // lock any pending interim segment into committed preview and seamlessly continue listening!
-              if (liveInterimSegment) {
-                committedVoiceSegments += liveInterimSegment;
+              if (liveInterimSegment.trim()) {
+                committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment.trim());
                 liveInterimSegment = "";
-                pushLivePreviewToComposer(true);
+                pushLivePreviewToComposer(true, false);
               }
               setTimeout(() => {
                 if (!userStopped && listening && mySeq === recSeq) {
@@ -1173,29 +1926,25 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
             }
             if (recognizer === rec) recognizer = null;
             listening = false;
-            syncPreviewGrayHighlight(false, 0);
+            syncPreviewGrayHighlight(false, 0, false);
             emit();
           };
 
           try {
             rec.start();
+            activeSource = "browser_soda";
             starting = false;
             listening = true;
             busy = false;
             errorMsg = "";
-            syncPreviewGrayHighlight(true, baseDraftBeforeVoice.length);
+            syncPreviewGrayHighlight(true, 0, baseDraftBeforeVoice.length === 0);
             emit();
           } catch (err) {
-            if (remoteWatchdog) clearTimeout(remoteWatchdog);
             recognizer = null;
-            if (!userStopped && cfg.engine === "auto") {
-              void startLocalStreamingCapture(mySeq);
-            } else {
-              starting = false;
-              listening = false;
-              syncPreviewGrayHighlight(false, 0);
-              flashError(`启动语音识别失败：${err?.message || err}`);
-            }
+            starting = false;
+            listening = false;
+            syncPreviewGrayHighlight(false, 0, false);
+            flashError(`启动浏览器语音识别失败：${err?.message || err}`);
           }
         };
 
@@ -1225,6 +1974,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           emit();
           void startOnDeviceBrowserStreaming(mySeq);
         } else {
+          // Both `auto` and `antigravity` strictly use Antigravity's native bilingual engine (IDE LS or headless standby).
           starting = true;
           emit();
           void startAntigravityLiveStreaming(mySeq);
@@ -1252,7 +2002,6 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           } catch {}
         }
         listening = false;
-        // Immediately turn ALL light-gray preview words inside the dialog box into pure white (#f9fafb)!
         committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment).trim();
         liveInterimSegment = "";
         pushLivePreviewToComposer(false, true);
@@ -1278,7 +2027,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         }
         listening = false;
         busy = false;
-        syncPreviewGrayHighlight(false, 0);
+        syncPreviewGrayHighlight(false, 0, false);
         sessionBridge = null;
         if (errorTimer) clearTimeout(errorTimer);
         emit();
@@ -1295,6 +2044,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           starting,
           busy,
           errorMsg,
+          activeSource,
         }),
         subscribe: (fn) => {
           subs.add(fn);
@@ -1302,7 +2052,6 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         },
         bindComposerBridge: (bridge) => {
           if (bridge === null && sessionBridge === activeBridge) {
-            // Active conversation switched — stop capture & cancel any in-flight write to prevent cross-session leak!
             dispose();
           }
           activeBridge = bridge;
@@ -1457,7 +2206,8 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       react.useEffect(() => voiceController.subscribe(() => setSnap(voiceController.getSnapshot())), []);
 
       const btnRef = react.useRef(null);
-      const isRecording = snap.listening || snap.starting;
+      // Only show solid pulsing red once the mic stream is actually live (`listening === true`).
+      const isRecording = snap.listening;
 
       react.useLayoutEffect(() => {
         const el = btnRef.current;
@@ -1532,6 +2282,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           className: "dshvi-mic-btn",
           "data-voice-mic-button": "true",
           "data-listening": isRecording ? "true" : undefined,
+          "data-starting": snap.starting && !isRecording ? "true" : undefined,
           "data-busy": snap.busy ? "true" : undefined,
           "aria-label": tooltipText,
           "aria-pressed": isRecording,
@@ -1578,6 +2329,10 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           .join("\n");
       });
 
+      react.useEffect(() => {
+        if (messageId && text) rememberAssistantText(messageId, text);
+      }, [messageId, text]);
+
       const [ttsSnap, setTtsSnap] = react.useState(() => ({
         state: ttsController.state,
         owner: ttsController.activeOwner,
@@ -1616,21 +2371,44 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       const [localCfg, setLocalCfg] = react.useState(() => ({ ...cfg }));
       const [recording, setRecording] = react.useState(false);
       const [saved, setSaved] = react.useState(false);
+      const [health, setHealth] = react.useState(null);
+      const [standbyBusy, setStandbyBusy] = react.useState(false);
+      const [standbyNotice, setStandbyNotice] = react.useState("");
       const [ttsSnap, setTtsSnap] = react.useState(() => ({
         state: ttsController.state,
         owner: ttsController.activeOwner,
       }));
+
+      react.useEffect(() => {
+        const fn = () => setLocalCfg({ ...cfg });
+        cfgSubs.add(fn);
+        return () => cfgSubs.delete(fn);
+      }, []);
 
       react.useEffect(
         () => ttsController.subscribe(() => setTtsSnap({ state: ttsController.state, owner: ttsController.activeOwner })),
         []
       );
 
+      const refreshHealth = react.useCallback(() => {
+        fetch(HEALTH_ROUTE, { headers: { accept: "application/json" } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((body) => {
+            if (body && typeof body === "object") setHealth(body);
+          })
+          .catch(() => {});
+      }, []);
+
+      react.useEffect(() => {
+        refreshHealth();
+      }, [refreshHealth]);
+
       const updateField = (key, value, lsKey) => {
         cfg = { ...cfg, [key]: value };
         setLocalCfg({ ...cfg });
+        notifyCfgChanged();
         if (lsKey) lsSet(lsKey, value);
-        fetch("/_dsh/voice/config", {
+        fetch(CONFIG_ROUTE, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ [key]: value }),
@@ -1642,6 +2420,40 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
             }
           })
           .catch(() => {});
+      };
+
+      const startStandbySignIn = async () => {
+        if (standbyBusy) return;
+        setStandbyBusy(true);
+        setStandbyNotice("");
+        try {
+          const res = await fetch(STANDBY_SIGNIN_ROUTE, { method: "POST" });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok && body && body.ok && body.authUrl) {
+            window.open(body.authUrl, "_blank", "noopener");
+            setStandbyNotice("已在新标签页打开 Google 登录页，完成授权后关闭编辑器也能继续使用同源双语语音");
+          } else {
+            const msg = (body && body.error && body.error.message) || "无法启动后台守护登录，请确认已安装 Antigravity";
+            setStandbyNotice(msg);
+          }
+        } catch {
+          setStandbyNotice("启动后台守护登录失败，请检查本地服务状态");
+        } finally {
+          setStandbyBusy(false);
+          refreshHealth();
+        }
+      };
+
+      const stopStandbyDaemon = async () => {
+        if (standbyBusy) return;
+        setStandbyBusy(true);
+        try {
+          await fetch(STANDBY_STOP_ROUTE, { method: "POST" }).catch(() => {});
+          setStandbyNotice("已停止后台伴生守护进程");
+        } finally {
+          setStandbyBusy(false);
+          refreshHealth();
+        }
       };
 
       react.useEffect(() => {
@@ -1670,6 +2482,40 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
 
       const previewing =
         ttsSnap.owner === "settings-preview" && (ttsSnap.state === "playing" || ttsSnap.state === "loading");
+
+      const bridge = health && health.antigravitySpeechBridge;
+      const standby = bridge && bridge.standby;
+      let modeText = t("settings.modeChecking");
+      let modeOk = false;
+      let modeWarn = false;
+      if (bridge) {
+        if (bridge.available && bridge.source === "standby_headless") {
+          modeText = t("settings.modeStandby");
+          modeOk = true;
+        } else if (bridge.available) {
+          modeText = t("settings.modeIde");
+          modeOk = true;
+        } else if (standby && standby.running) {
+          modeText = t("settings.modeStandby");
+          modeOk = true;
+        } else if (standby && standby.binaryFound && !standby.authRequired) {
+          modeText = t("settings.modeStandbyOnDemand");
+          modeWarn = true;
+        } else {
+          modeText = t("settings.modeUnavailable");
+          modeWarn = true;
+        }
+      }
+
+      const standbyStatusLabel = !standby
+        ? "待检测"
+        : standby.running
+        ? `后台守护运行中 (PID ${standby.pid || "-"})`
+        : standby.authRequired
+        ? "后台守护未登录（需一次性 Google 授权，关闭编辑器时自动接管）"
+        : standby.binaryFound
+        ? "后台守护待命（关闭编辑器时自动按需唤醒）"
+        : "未检测到 Antigravity 可执行文件";
 
       return jsxs("div", {
         className: "dshvi-settings",
@@ -1711,15 +2557,37 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
               jsxs("div", {
                 className: "dshvi-row",
                 children: [
+                  jsxs("span", {
+                    className: "dshvi-mode",
+                    children: [
+                      jsx("span", {
+                        className: "dshvi-mode-dot",
+                        "data-ok": modeOk ? "true" : undefined,
+                        "data-warn": modeWarn ? "true" : undefined,
+                      }),
+                      jsx("span", { children: `${t("settings.modeLabel")}${modeText}` }),
+                    ],
+                  }),
+                  jsx("button", {
+                    type: "button",
+                    className: "dshvi-btn",
+                    onClick: refreshHealth,
+                    children: "刷新状态",
+                  }),
+                ],
+              }),
+              jsxs("div", {
+                className: "dshvi-row",
+                children: [
                   jsx("select", {
                     className: "dshvi-select",
                     value: localCfg.engine,
                     onChange: (e) => updateField("engine", e.target.value, LS_ENGINE),
                     children: [
-                      jsx("option", { value: "auto", children: "自动（优先复用 Antigravity 原生中英混说引擎 + 本机流式兜底）" }, "auto"),
-                      jsx("option", { value: "antigravity", children: "仅 Antigravity 同源双语流式引擎（中英混说最强）" }, "antigravity"),
-                      jsx("option", { value: "browser", children: "仅浏览器本机离线流式识别 (SODA)" }, "browser"),
-                      jsx("option", { value: "local", children: "仅 Windows 离线流式识别" }, "local"),
+                      jsx("option", { value: "auto", children: "自动 · 同源双语（IDE直连 / 后台伴生守护，不降级纯中文）" }, "auto"),
+                      jsx("option", { value: "antigravity", children: "仅 Antigravity 同源双语流式引擎（中英混说）" }, "antigravity"),
+                      jsx("option", { value: "browser", children: "浏览器离线识别 (SODA) — 仅手动备用（纯中文识别，不支持中英混说）" }, "browser"),
+                      jsx("option", { value: "local", children: "Windows 离线识别 — 仅手动备用（纯中文识别，不支持中英混说）" }, "local"),
                     ],
                   }),
                   jsx("select", {
@@ -1727,8 +2595,8 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
                     value: localCfg.lang,
                     onChange: (e) => updateField("lang", e.target.value, LS_LANG),
                     children: [
-                      jsx("option", { value: "zh-CN", children: "中文 / 中英混说 (zh-CN)" }, "zh-CN"),
-                      jsx("option", { value: "en-US", children: "English (en-US)" }, "en-US"),
+                      jsx("option", { value: "zh-CN", children: "中英混说 / 自动双语 (默认)" }, "zh-CN"),
+                      jsx("option", { value: "en-US", children: "仅 English (en-US)" }, "en-US"),
                     ],
                   }),
                   jsxs("label", {
@@ -1744,6 +2612,29 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
                   }),
                 ],
               }),
+              jsxs("div", {
+                className: "dshvi-row",
+                children: [
+                  jsx("span", { className: "dshvi-muted", children: standbyStatusLabel }),
+                  jsx("button", {
+                    type: "button",
+                    className: "dshvi-btn",
+                    disabled: standbyBusy,
+                    onClick: () => void startStandbySignIn(),
+                    children: "登录后台无头守护（关掉编辑器也能用）",
+                  }),
+                  standby && standby.running
+                    ? jsx("button", {
+                        type: "button",
+                        className: "dshvi-btn",
+                        disabled: standbyBusy,
+                        onClick: () => void stopStandbyDaemon(),
+                        children: "停止后台守护",
+                      })
+                    : null,
+                ],
+              }),
+              standbyNotice ? jsx("p", { className: "dshvi-muted", children: standbyNotice }) : null,
             ],
           }),
           jsxs("div", {
@@ -1777,12 +2668,34 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
                     type: "button",
                     className: "dshvi-btn",
                     onClick: () => {
-                      updateField("shortcut", DEFAULT_SHORTCUT, LS_SHORTCUT);
-                      updateField("lang", DEFAULT_LANG, LS_LANG);
-                      updateField("mode", DEFAULT_MODE, LS_MODE);
-                      updateField("engine", DEFAULT_ENGINE, LS_ENGINE);
-                      updateField("autoSend", false, LS_AUTOSEND);
-                      updateField("voice", DEFAULT_VOICE, LS_VOICE);
+                      lsRemove(LS_SHORTCUT);
+                      lsRemove(LS_LANG);
+                      lsRemove(LS_MODE);
+                      lsRemove(LS_ENGINE);
+                      lsRemove(LS_AUTOSEND);
+                      lsRemove(LS_VOICE);
+                      cfg = {
+                        shortcut: DEFAULT_SHORTCUT,
+                        lang: DEFAULT_LANG,
+                        mode: DEFAULT_MODE,
+                        engine: DEFAULT_ENGINE,
+                        autoSend: false,
+                        voice: DEFAULT_VOICE,
+                      };
+                      setLocalCfg({ ...cfg });
+                      notifyCfgChanged();
+                      fetch(CONFIG_ROUTE, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(cfg),
+                      })
+                        .then((r) => {
+                          if (r.ok) {
+                            setSaved(true);
+                            setTimeout(() => setSaved(false), 1800);
+                          }
+                        })
+                        .catch(() => {});
                     },
                     children: t("settings.reset"),
                   }),
@@ -1803,32 +2716,12 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       let recordingShortcut = false;
 
       ctx.effect(() => {
-        fetch("/_dsh/voice/config", { headers: { accept: "application/json" } })
-          .then((r) => r.json())
+        fetch(CONFIG_ROUTE, { headers: { accept: "application/json" } })
+          .then((r) => (r.ok ? r.json() : null))
           .then((body) => {
-            const v = body && body.config;
-            if (v && typeof v === "object") {
-              if (!lsGet(LS_SHORTCUT) && v.shortcut) cfg.shortcut = v.shortcut;
-              if (!lsGet(LS_LANG) && v.lang) cfg.lang = v.lang;
-              if (!lsGet(LS_MODE) && v.mode) cfg.mode = v.mode;
-              if (!lsGet(LS_ENGINE) && v.engine) cfg.engine = v.engine;
-              if (lsGet(LS_AUTOSEND) === null && typeof v.autoSend === "boolean") cfg.autoSend = v.autoSend;
-              if (!lsGet(LS_VOICE) && v.voice) cfg.voice = v.voice;
-            }
+            if (body && body.config) applyServerConfig(body.config);
           })
           .catch(() => {});
-
-        // Proactively warm Chrome On-Device Speech Pack (`zh-CN` & `en-US`) if downloadable
-        try {
-          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-          if (SR && typeof SR.available === "function" && typeof SR.install === "function") {
-            SR.available({ langs: ["zh-CN"], processLocally: true })
-              .then((st) => {
-                if (st === "downloadable") void SR.install({ langs: ["zh-CN"], processLocally: true }).catch(() => {});
-              })
-              .catch(() => {});
-          }
-        } catch {}
 
         let activeHoldPrimaryKey = "";
 
