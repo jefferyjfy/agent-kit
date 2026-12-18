@@ -304,6 +304,22 @@
       ]
     },
     {
+      "id": "INV-021",
+      "title": "Top-level speaking style rule stays intact (concise headings, pure Chinese, expand only on request)",
+      "severity": "critical",
+      "userStatement": "用户明确要求：说话风格必须置顶——默认大标题加两三行短文字、纯中文不夹英文、追问才展开细节；该总纲及其强化学习策略标记不得被删除或削弱。",
+      "file": "{{PLUGINS_DIR_JSON}}/speaking-style/rules/AGENTS.md",
+      "mustMatch": [
+        { "pattern": "# 最高优先级全局说话风格总纲", "description": "Top-level style heading must exist" },
+        { "pattern": "^## 1\\. 最高优先级与按需展开原则", "flags": "m", "description": "Section 1 must exist" },
+        { "pattern": "^## 2\\. 固定版式", "flags": "m", "description": "Section 2 must exist" },
+        { "pattern": "^## 3\\. 纯正中文", "flags": "m", "description": "Section 3 must exist" },
+        { "pattern": "<!-- RL_POLICY_START -->", "description": "RL policy start marker must exist" },
+        { "pattern": "<!-- RL_POLICY_END -->", "description": "RL policy end marker must exist" }
+      ],
+      "mustNotMatch": []
+    },
+    {
       "id": "INV-020",
       "title": "Skydive multi-harness hotplug manager with zero host-version coupling",
       "severity": "critical",

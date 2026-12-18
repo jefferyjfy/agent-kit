@@ -1,0 +1,6 @@
+# dsh bundle patch: inserts this plugin's client half into a profile's layer stack.
+# The Node side scans enabled Loader config entries for `dsh.client` packages and
+# resolves exports["./client"], so this row is what makes the browser bundle load.
+- insert:
+    - id: 'model-select-accordion'
+      name: 'dsh-model-select-accordion'

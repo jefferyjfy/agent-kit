@@ -1,0 +1,3 @@
+- insert:
+    - id: 'ui-compat-rc3'
+      name: 'dsh-ui-compat'

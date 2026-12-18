@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 import {
   listAntigravityMemories,
   readAntigravityMemory,
@@ -681,9 +682,23 @@ function openDshInJeffreyChrome({ token, appMode = false } = {}) {
   };
 }
 
+async function runLatestSyncInjector() {
+  try {
+    const injectorPath = path.join(DSH_COLLAB_ROOT, 'server', 'dsh_sync_injector.mjs');
+    const st = fs.statSync(injectorPath);
+    const mod = await import(`${pathToFileURL(injectorPath).href}?v=${Math.trunc(st.mtimeMs)}`);
+    if (typeof mod.syncAntigravitySupersetToDsh === 'function') {
+      return mod.syncAntigravitySupersetToDsh();
+    }
+  } catch {
+    // fallback to static import
+  }
+  return syncAntigravitySupersetToDsh();
+}
+
 async function ensureDshWebRunning({ restart = false, openWindow = false, appMode = false } = {}) {
   // Always keep the Antigravity superset patch + patchReload repair up to date
-  lastSyncReport = syncAntigravitySupersetToDsh();
+  lastSyncReport = await runLatestSyncInjector();
 
   if (!restart) {
     const health = await probeDshHealth();
@@ -870,7 +885,7 @@ async function buildPanelSnapshot() {
   if (!lastSyncReport) {
     try {
       if (fs.existsSync(DSH_SHARED_PATCH_FILE)) {
-        lastSyncReport = syncAntigravitySupersetToDsh();
+        lastSyncReport = await runLatestSyncInjector();
       } else {
         repairDshWebProfile();
       }
@@ -897,7 +912,7 @@ async function buildPanelSnapshot() {
       url: `${DSH_BASE_URL}/`,
       pid: health.pid || null,
       startedAt: health.startedAt || null,
-      version: launcher?.version || loadRuntimeState().dshVersion || '0.1.2-rc.1',
+      version: launcher?.version || loadRuntimeState().dshVersion || '0.3.0-rc.3',
       launcherMode: launcher?.mode || 'direct_cached_bin',
       error: health.error || '',
     },
@@ -1746,7 +1761,7 @@ async function handleToolCall(name, args = {}) {
     }
 
     if (name === 'dsh_sync') {
-      lastSyncReport = syncAntigravitySupersetToDsh();
+      lastSyncReport = await runLatestSyncInjector();
       const health = await probeDshHealth();
       lastWorkspaceSyncReport = await syncAntigravityWorkspacesAndSessionsToDsh({
         callDshRpc: health.running && health.authenticated ? callDshRpc : null,
@@ -1940,7 +1955,7 @@ async function handleToolCall(name, args = {}) {
       }
 
       if (act === 'sync') {
-        lastSyncReport = syncAntigravitySupersetToDsh();
+        lastSyncReport = await runLatestSyncInjector();
         const snap = await buildPanelSnapshot();
         return toolResult('共享 MCP、Skills 与单向记忆桥已重新同步', {
           ...snap,

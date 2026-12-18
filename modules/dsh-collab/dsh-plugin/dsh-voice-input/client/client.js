@@ -164,6 +164,48 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       });
     }
 
+    function isReactComponent(c) {
+      return typeof c === "function" || (typeof c === "object" && c !== null && "$$typeof" in c);
+    }
+
+    function StopTtsIcon({ size = 16 }) {
+      const Prim = primitives && (primitives.IconStopFillRegular || primitives.IconStopFill16);
+      if (isReactComponent(Prim)) return jsx(Prim, { size });
+      return jsx("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 16 16",
+        fill: "none",
+        "aria-hidden": true,
+        children: jsx("rect", {
+          x: "3.5",
+          y: "3.5",
+          width: "9",
+          height: "9",
+          rx: "2",
+          fill: "currentColor",
+        }),
+      });
+    }
+
+    function PlayTtsIcon({ size = 16 }) {
+      const Prim = primitives && (primitives.IconPlayOutlineRegular || primitives.IconPlayOutline16);
+      if (isReactComponent(Prim)) return jsx(Prim, { size });
+      return jsx("svg", {
+        width: size,
+        height: size,
+        viewBox: "0 0 16 16",
+        fill: "none",
+        "aria-hidden": true,
+        children: jsx("path", {
+          d: "M5 3.6L12.2 8L5 12.4V3.6Z",
+          stroke: "currentColor",
+          strokeWidth: "1.35",
+          strokeLinejoin: "round",
+        }),
+      });
+    }
+
     function normalizeEventKey(event) {
       const k = event.key;
       if (k === " ") return "Space";
@@ -1562,8 +1604,8 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           disabled: !text,
           onClick: () => ttsController.toggle(text, undefined, ownerId),
           children: speaking
-            ? jsx(primitives.IconStopFill16, { size: 16 })
-            : jsx(primitives.IconPlayOutline16, { size: 16 }),
+            ? jsx(StopTtsIcon, { size: 16 })
+            : jsx(PlayTtsIcon, { size: 16 }),
         }),
       });
     }
