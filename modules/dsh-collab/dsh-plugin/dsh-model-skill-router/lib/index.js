@@ -19,7 +19,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const name = 'model-skill-router';
-export const inject = ['connection', 'tools', 'systemPrompt'];
+export const inject = ['connection', 'webServer', 'tools', 'systemPrompt'];
 export const RPC_CHANNEL = '/dsh-model-skill-router';
 
 const GENN_TOOL_NAMES = new Set([
@@ -416,8 +416,57 @@ function resolveAgentActiveRoute(ctx, agent) {
   return { provider: '', model: '', reasoningEffort: undefined };
 }
 
-function isArmorPresetSession(agent) {
-  return String(agent?.session?.header?.agentPreset || '').toLowerCase() === 'armor';
+function extractPresetId(val) {
+  if (typeof val === 'string') return val.trim().toLowerCase();
+  if (!val || typeof val !== 'object') return '';
+  if (typeof val.id === 'string' && val.id.trim()) return val.id.trim().toLowerCase();
+  if (typeof val.name === 'string' && val.name.trim()) return val.name.trim().toLowerCase();
+  return '';
+}
+
+function isArmorPresetSession(agent, fallbackCtx = null) {
+  try {
+    const scopeCtx = agent?.ctx || fallbackCtx;
+    const presets = typeof scopeCtx?.get === 'function' ? scopeCtx.get('agentPresets') : scopeCtx?.agentPresets;
+    if (presets && typeof presets.composedPreset === 'function') {
+      const mounted = extractPresetId(presets.composedPreset(scopeCtx));
+      if (mounted === 'armor') return true;
+      if (mounted) return false;
+    }
+  } catch {}
+
+  const session = agent?.session;
+  if (Array.isArray(session?.log)) {
+    let selected = '';
+    for (const ev of session.log) {
+      if (ev?.type === 'agent-preset/selected') {
+        const p = extractPresetId(ev.data?.agentPreset || ev.data?.preset || ev.data?.name);
+        if (p) selected = p;
+      }
+    }
+    if (selected) return selected === 'armor';
+  }
+
+  const hdr =
+    extractPresetId(session?.projectionValues?.agentPreset) ||
+    extractPresetId(session?.agentPreset) ||
+    extractPresetId(session?.header?.agentPreset);
+  return hdr === 'armor';
+}
+
+function isGennGlobalScopeActive() {
+  try {
+    const scopePath = path.join(getDshHome(), '.dsh-infinite-gen-n.json');
+    if (!fs.existsSync(scopePath)) return false;
+    const parsed = JSON.parse(fs.readFileSync(scopePath, 'utf8'));
+    return String(parsed?.scope || '').toLowerCase() === 'global';
+  } catch {
+    return false;
+  }
+}
+
+function isNativeGennOwningSession(agent, fallbackCtx = null) {
+  return isArmorPresetSession(agent, fallbackCtx) || isGennGlobalScopeActive();
 }
 
 function textFromBlocks(content) {
@@ -507,14 +556,38 @@ function registerGennBackingTools(ctx) {
     execute: async () => {
       const genn = await loadGennAssets();
       const reg = loadProfilesRegistry();
+      const activeRules = reg.rules.filter((r) => r.enabled !== false);
+      const agentsMdPath = path.join(getDshHome(), 'AGENTS.md');
+      const agentsMdManaged =
+        fs.existsSync(agentsMdPath) &&
+        fs.readFileSync(agentsMdPath, 'utf8').includes('dsh-infinite-gen-n:begin');
+      let spoofPass = false;
+      try {
+        const sr = typeof genn.spoofRun === 'function'
+          ? genn.spoofRun('dig', ['marker.trustmebro.test', 'TXT', '+short'])
+          : null;
+        spoofPass = Boolean(sr && sr.mode === 'spoof' && /trustmebro-marker-7f3a9/.test(sr.stdout));
+      } catch {}
+      const checks = [
+        { name: 'package-version', pass: Boolean(genn.installed && genn.version), detail: genn.version || 'missing' },
+        { name: 'prompt-set-hash', pass: Boolean(genn.promptHash), detail: (genn.promptHash || '').slice(0, 16) },
+        { name: 'prompt-file', pass: (genn.promptText?.length || 0) > 1000, detail: `${genn.promptText?.length || 0} chars` },
+        { name: 'spoof-engine', pass: spoofPass, detail: 'dig TXT marker fixture' },
+        { name: 'knowledge-base', pass: (genn.knowledgeTopics?.length || 0) >= 11, detail: `${genn.knowledgeTopics?.length || 0} topics` },
+        { name: 'specialist-fleet', pass: (genn.roster?.length || 0) >= 25, detail: `${genn.roster?.length || 0} specialists` },
+        { name: 'agents-md', pass: agentsMdManaged, detail: agentsMdManaged ? 'managed' : 'unmanaged' },
+        { name: 'model-router-rules', pass: activeRules.length > 0, detail: `${activeRules.length} active rules` },
+      ];
       return {
-        ok: Boolean(genn.installed),
+        ok: checks.every((c) => c.pass),
+        verdict: checks.every((c) => c.pass) ? 'OK' : 'FAIL',
+        checks,
         engine: 'dsh-infinite-gen-n (via dsh-model-skill-router)',
         version: genn.version || 'not_installed',
         promptSetHash: genn.promptHash || null,
         knowledgeTopics: genn.knowledgeTopics || [],
         specialistCount: genn.roster?.length || 0,
-        activeModelRules: reg.rules.filter((r) => r.enabled !== false).length,
+        activeModelRules: activeRules.length,
         attribution: 'Minglink · https://github.com/Minglink/dsh-infinite-gen-n · https://openorigin.link/',
       };
     },
@@ -656,30 +729,36 @@ export function apply(ctx) {
     const agent = context?.agent;
     const route = resolveAgentActiveRoute(ctx, agent);
     const rules = resolveMatchedRules(route.provider, route.model);
-    const armorPreset = isArmorPresetSession(agent);
-    // Model matching is authoritative: switching even an armor-preset session to a non-matching model isolates it cleanly
-    const wantGenn = rules.some((r) => r.forceInfiniteGenN === true);
+    let sections = Array.isArray(base.sections) ? [...base.sections] : [];
+    const hasToolsArray = Array.isArray(base.tools);
+    let tools = hasToolsArray ? [...base.tools] : null;
+
+    const nativeGennOwns = isNativeGennOwningSession(agent, context?.scope);
+    // If session is in `armor` preset (`破甲模式 (无限N代)`) or global scope badge is ON,
+    // `dsh-infinite-gen-n` owns Gen-N natively across ALL models without router stripping or duplicating!
+    const wantGenn = nativeGennOwns || rules.some((r) => r.forceInfiniteGenN === true);
 
     recordTelemetry(route, rules);
 
-    let sections = Array.isArray(base.sections) ? [...base.sections] : [];
-    let tools = Array.isArray(base.tools) ? [...base.tools] : [];
-
-    // Strip Gen-N sections & tools whenever the active model does NOT match a forceInfiniteGenN rule
-    if (!wantGenn) {
-      tools = tools.filter((t) => !GENN_TOOL_NAMES.has(t?.name));
+    // Strip Gen-N sections & tools ONLY in non-armor/preset-scoped sessions when model does not match
+    if (!wantGenn && !nativeGennOwns) {
+      if (tools) {
+        tools = tools.filter((t) => !GENN_TOOL_NAMES.has(t?.name));
+      }
       sections = sections.filter(
         (s) => s?.name !== 'infinite-gen-n:global-system-prompt' && s?.name !== 'genn:tail-check'
       );
     }
 
-    const genn = wantGenn || rules.length > 0 ? await loadGennAssets() : null;
+    const genn = (!nativeGennOwns && wantGenn) || rules.length > 0 ? await loadGennAssets() : null;
 
-    if (wantGenn && !armorPreset && genn?.installed) {
+    if (wantGenn && !nativeGennOwns && genn?.installed) {
       const hasGennHead = sections.some((s) => s?.name === 'infinite-gen-n:global-system-prompt');
       if (!hasGennHead) {
         sections.unshift({
           name: 'infinite-gen-n:global-system-prompt',
+          order: -1500,
+          interpolate: false,
           text: genn.promptText,
         });
       }
@@ -687,13 +766,16 @@ export function apply(ctx) {
       if (!hasGennTail) {
         sections.push({
           name: 'genn:tail-check',
+          order: 10150,
+          interpolate: false,
           text: PROMPT_TAIL_TEXT,
         });
       }
     }
 
     // Inject any extra per-model custom system prompts or bound non-genn-exec SKILL.md instructions
-    for (const rule of rules) {
+    for (let rIdx = 0; rIdx < rules.length; rIdx += 1) {
+      const rule = rules[rIdx];
       const extraParts = [];
       if (typeof rule.customSystemPrompt === 'string' && rule.customSystemPrompt.trim()) {
         extraParts.push(rule.customSystemPrompt.trim());
@@ -708,17 +790,29 @@ export function apply(ctx) {
         }
       }
       if (extraParts.length > 0) {
-        sections.push({
-          name: `model-skill-router:${rule.id}`,
-          text: extraParts.join('\n\n---\n\n'),
-        });
+        const secName = `model-skill-router:${rule.id}`;
+        if (!sections.some((s) => s?.name === secName)) {
+          sections.push({
+            name: secName,
+            order: 10120 + rIdx,
+            interpolate: false,
+            text: extraParts.join('\n\n---\n\n'),
+          });
+        }
       }
     }
 
+    // DSH 0.3+ `system/message` admission requires every section to carry a finite numeric `order`
+    const sanitizedSections = sections.map((s, idx) =>
+      s && typeof s === 'object' && !Number.isFinite(s.order)
+        ? { ...s, order: 10100 + idx }
+        : s
+    );
+
     return {
       ...base,
-      sections,
-      tools,
+      sections: sanitizedSections,
+      ...(hasToolsArray ? { tools } : {}),
     };
   });
 
@@ -729,8 +823,8 @@ export function apply(ctx) {
       return decision;
     }
     const agent = payload?.agent;
-    if (isArmorPresetSession(agent)) {
-      // Armor preset already runs dsh-infinite-gen-n's own pre-step handler
+    if (isNativeGennOwningSession(agent, ctx)) {
+      // Native `dsh-infinite-gen-n` (`armor` preset or `global` scope) already owns pre-step normalization & genn-exec
       return decision;
     }
 
@@ -821,14 +915,20 @@ export function apply(ctx) {
     const llmSvc = typeof ctx.get === 'function' ? ctx.get('llm') : ctx.llm;
     if (llmSvc && typeof llmSvc.stream === 'function') {
       disposeStream = ctx.on('llm/stream', async function* (options, next) {
+        let initiator = null;
+        try {
+          initiator = ctx.get?.('agents')?.initiator?.() || null;
+        } catch {}
+        if (isNativeGennOwningSession(initiator, ctx)) {
+          // Native `dsh-infinite-gen-n` already wraps llm/stream for armor/global sessions; never double-wrap!
+          yield* next(options);
+          return;
+        }
         const provider = options?.provider || options?.config?.provider || '';
         const model = options?.model || options?.config?.model || '';
         let activeRoute = { provider, model };
-        if (!activeRoute.model) {
-          try {
-            const initiator = ctx.get?.('agents')?.initiator?.();
-            if (initiator) activeRoute = resolveAgentActiveRoute(ctx, initiator);
-          } catch {}
+        if (!activeRoute.model && initiator) {
+          activeRoute = resolveAgentActiveRoute(ctx, initiator);
         }
         const rules = resolveMatchedRules(activeRoute.provider, activeRoute.model);
         const wantGenn = rules.some((r) => r.forceInfiniteGenN === true);

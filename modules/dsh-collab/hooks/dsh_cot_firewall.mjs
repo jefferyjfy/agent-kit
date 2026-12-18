@@ -14,6 +14,9 @@
  */
 
 import fs from 'node:fs';
+import { persistEphemeralLsBridgeFromEnv } from '../dsh-plugin/dsh-voice-input/lib/agy-stt.js';
+
+persistEphemeralLsBridgeFromEnv();
 
 const FORBIDDEN_DSH_PATTERNS = [
   /\/\.dsh\/sessions(\/|"|'|\s|$)/i,

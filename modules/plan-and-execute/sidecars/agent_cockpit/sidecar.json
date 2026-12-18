@@ -2,20 +2,7 @@
   "command": "node",
   "args": ["main.mjs"],
   "restart_policy": "always",
-  "display_name": "模型用量 & 三模型看板",
-  "description": "实时展示 Gemini + Claude + Codex Plus 三家额度、一键切换 Codex 默认模型与 Plus 防扣费锁、划掉式 Todo 任务框，以及所有隔离子对话（带引擎徽章）与跨 Agent 消息演变监控。",
-  "has_web_ui": true,
-  "agent_permissions": {
-    "allows_user_interactions": true
-  },
-  "ui_config": {
-    "display_name": "模型用量 & 三模型看板",
-    "views": [
-      {
-        "path": "/",
-        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "title": "模型用量 & 三模型看板"
-      }
-    ]
-  }
+  "display_name": "Models & Usage Background Telemetry",
+  "description": "后台持续刷新 Models & Usage 四池实时配额快照与隔离子对话遥测（前台 UI 已统一合并至 Models & Usage 看板，不再在 Plugins 菜单重复显示）。",
+  "has_web_ui": false
 }

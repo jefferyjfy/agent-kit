@@ -17,8 +17,12 @@ Before launching parallel sub-agents or heavy Codex/Claude workloads, check live
 - **Red** (`Codex 5h < 15%`, `7d < 10%`, or 98% Triple-Lock circuit `OPEN`): Pause all Codex calls (0 extra Credits/API billing); seamlessly route Blind-First Review to **Claude Opus 5.5** (`-Engine claude -Model opus -TaskType review`).
 - **Blue** (`Gemini < 25%`, `Claude ≥ 40%`): Keep Gemini 4 lightweight and offload heavy Builder/Writer/Critic work to **Claude 5.5** + **Codex Plus**.
 
-## 3. Isolated Tri-Model Sub-Agent Slot Pool v4.0 + Mandatory Kernel Auto-Wakeup (`-Action wait`!)
+## 3. Isolated Tri-Model Sub-Agent Slot Pool v4.0, Anti-Sprawl Restraint & Built-In `Swarm` Harmony
 
+- **ANTI-SPRAWL & BUILT-IN `SWARM` HARMONY**:
+  - **Default Solo / Silent MCP First**: Do NOT spawn sidebar sub-agent windows for routine coding, debugging, or <4-file tasks! Prefer solo execution or windowless cross-pool MCP tools (`workbuddy_ask`, `codex_ask`, `dsh_ask`, or headless `invoke_subagent`).
+  - **Zero Overlap with Built-In Bee `Swarm` (`/swarm`)**: When the user invokes `/swarm`, Antigravity's built-in `Swarm` plugin (`swarm_board` UI) handles internal multi-agent collaboration; never spawn `sidebar_subagent.ps1` windows inside an active `/swarm`.
+  - **Cap Standard Slots**: Only invoke `sidebar_subagent.ps1` when routing to Antigravity's independent **Claude 5.5** pool (or when the user explicitly requests visible sidebar sub-agents), and stick to canonical reusable slot names (`scout`, `builder`, `reviewer`, `verifier` — never invent dozens of one-off slot names).
 - **STRICT ISOLATION INVARIANT (`INV-001`) & Persistent Slot Pool v4.0**: NEVER dump ANY sub-agent conversation into the user's main project! ALL sidebar sub-agents MUST run strictly inside the dedicated isolated Sub-Agents project (`[SubAgents]` / `plan-and-execute/agent_cockpit`, `-Scope isolated`), and **never wastefully spawn duplicate sub-agent windows for the same scenario/role!** Always use `sidebar_subagent.ps1 -Action dispatch -Slot "<slot>"` (which carries structured warm handoff context and auto-archives superseded turns inside the isolated Sub-Agents project, while native `invoke_subagent` + `send_message` and `codex_ask(slot=...)` provide direct same-session reuse without touching the user's main project):
   - **Same Scenario → Auto-Reuse (`DISPATCH_MODE=REUSED`)**: Automatically resumes the warm `IDLE` sub-agent in `.state/subagent_pool.json` (`<mainConv>::<slot>`) via `agentapi send-message`, retaining full context without re-explaining.
   - **Context Bloat Guard → Auto-Rotate (`DISPATCH_MODE=ROTATED`)**: Automatically retires and rotates with a compact handoff summary once `turnCount >= 6` or `transcriptKB >= 220`.

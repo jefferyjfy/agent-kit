@@ -156,9 +156,9 @@ export function resolveNativeDshLauncher() {
         '--allow-build=protobufjs',
         '--allow-build=@google/genai',
         '--allow-build=@deepseek-ai/dsh-subprocess-local',
-        '@deepseek-ai/dsh@0.1.2-rc.1',
+        '@deepseek-ai/dsh@0.3.0-rc.3',
       ],
-      version: '0.1.2-rc.1',
+      version: '0.3.0-rc.3',
       binPath: pnpmMjs,
     };
   }
@@ -186,6 +186,18 @@ export function repairDshWebProfile() {
   if (pkg.dsh.profile.patchReload !== 'startup') {
     pkg.dsh.profile.patchReload = 'startup';
     changed = true;
+  }
+
+  // Prune legacy clashing plugins (`dsh-prompt-modes`, `dsh-model-select-accordion`)
+  for (const legacyDead of ['dsh-prompt-modes', 'dsh-model-select-accordion']) {
+    if (pkg.dependencies && legacyDead in pkg.dependencies) {
+      delete pkg.dependencies[legacyDead];
+      changed = true;
+    }
+    if (Array.isArray(pkg.dsh.profile.bundles) && pkg.dsh.profile.bundles.includes(legacyDead)) {
+      pkg.dsh.profile.bundles = pkg.dsh.profile.bundles.filter((b) => b !== legacyDead);
+      changed = true;
+    }
   }
 
   // Install/sync native DSH companion plugins (`dsh-antigravity-bridge`, `dsh-model-skill-router`,
@@ -298,9 +310,28 @@ export function syncAntigravitySupersetToDsh() {
   const skillRoots = [];
   const hostOnly = [];
 
+  // Strictly block external sub-agent bridges (Codex / Antigravity / external WorkBuddy CLI)
+  // so DSH sub-agents ONLY ever run on DSH's own internal models (`subagent` / `subagent_fork`)!
+  const EXCLUDED_MCP_PLUGINS = new Set(['dsh-collab', 'codex-collab', 'workbuddy-collab']);
+  const EXCLUDED_MCP_KEYS = new Set([
+    'dsh-bridge',
+    'dsh-collab_dsh-bridge',
+    'codex-collab-bridge',
+    'codex-collab_codex-collab-bridge',
+    'workbuddy-bridge',
+    'workbuddy-collab_workbuddy-bridge',
+  ]);
+  const EXCLUDED_AGY_ONLY_SKILLS = new Set([
+    'codex-collaboration',
+    'subagent-orchestration',
+    'plan-and-execute',
+    'workbuddy-collaboration',
+    'dsh-collaboration',
+  ]);
+
   const registerMcp = (rawKey, def, originPlugin) => {
-    // Skip dsh-bridge itself to prevent DSH from recursively calling DSH
-    if (rawKey === 'dsh-bridge' || rawKey === 'dsh-collab_dsh-bridge' || originPlugin === 'dsh-collab') {
+    // Skip dsh-bridge (prevent recursion) and Codex/WorkBuddy external subagent bridges (strict DSH-only subagent boundary)
+    if (EXCLUDED_MCP_KEYS.has(rawKey) || EXCLUDED_MCP_PLUGINS.has(originPlugin)) {
       return;
     }
     if (!def || typeof def !== 'object') return;
@@ -322,6 +353,9 @@ export function syncAntigravitySupersetToDsh() {
 
     if (rawKey === 'skydive') {
       env.SKYDIVE_HARNESS_NAME = 'deepseek-harness';
+    }
+    if (rawKey === 'todo' || serverName === 'plan_todo') {
+      env.DSH_TODO_ONLY = '1';
     }
     if (rawKey === 'playwright-chrome') {
       const idx = args.indexOf('--session-name');
@@ -382,16 +416,26 @@ export function syncAntigravitySupersetToDsh() {
     cwd: '',
   });
 
-  // 3.5 Sync all Antigravity skill folders as junctions into `~/.dsh/skills/<skillId>`
-  //     (`dsh-skill-filesystem` natively scans `$DSH_HOME/skills` per agent preset at rank 400
-  //     without mounting a host-level `skill-filesystem` row).
+  // 3.5 Sync utility/action/design Antigravity skill folders as junctions into `~/.dsh/skills/agy-<skillId>`
+  //     while filtering out Antigravity/Codex-specific orchestration skills so they never pollute DSH prompts!
   let syncedSkillsCount = 0;
   try {
     const dshSkillsDir = path.join(DSH_HOME, 'skills');
     fs.mkdirSync(dshSkillsDir, { recursive: true });
+    // Remove any stale symlinks for excluded Antigravity-only orchestration skills
+    for (const blockedName of EXCLUDED_AGY_ONLY_SKILLS) {
+      const staleLink = path.join(dshSkillsDir, `agy-${blockedName}`);
+      try {
+        const st = fs.lstatSync(staleLink);
+        if (st.isSymbolicLink() || st.isDirectory()) {
+          fs.rmSync(staleLink, { recursive: true, force: true });
+        }
+      } catch {}
+    }
     for (const sRoot of skillRoots) {
       for (const sk of fs.readdirSync(sRoot, { withFileTypes: true })) {
         if (!sk.isDirectory() || sk.name.startsWith('.')) continue;
+        if (EXCLUDED_AGY_ONLY_SKILLS.has(sk.name)) continue;
         const srcSkillDir = path.join(sRoot, sk.name);
         if (!fs.existsSync(path.join(srcSkillDir, 'SKILL.md'))) continue;
         const destLink = path.join(dshSkillsDir, `agy-${sk.name}`);
@@ -406,6 +450,25 @@ export function syncAntigravitySupersetToDsh() {
         } catch {
           // ignore individual junction errors
         }
+      }
+    }
+    // Also sync DSH-native companion skills bundled in dsh-collab/dsh-plugin/dsh-skills/*
+    const dshNativeSkillsRoot = path.join(DSH_COLLAB_ROOT, 'dsh-plugin', 'dsh-skills');
+    if (fs.existsSync(dshNativeSkillsRoot)) {
+      for (const sk of fs.readdirSync(dshNativeSkillsRoot, { withFileTypes: true })) {
+        if (!sk.isDirectory() || sk.name.startsWith('.')) continue;
+        const srcSkillDir = path.join(dshNativeSkillsRoot, sk.name);
+        if (!fs.existsSync(path.join(srcSkillDir, 'SKILL.md'))) continue;
+        const destLink = path.join(dshSkillsDir, sk.name);
+        try {
+          if (fs.existsSync(destLink)) {
+            const st = fs.lstatSync(destLink);
+            if (st.isSymbolicLink()) fs.unlinkSync(destLink);
+            else continue;
+          }
+          fs.symlinkSync(srcSkillDir, destLink, process.platform === 'win32' ? 'junction' : 'dir');
+          syncedSkillsCount += 1;
+        } catch {}
       }
     }
   } catch {

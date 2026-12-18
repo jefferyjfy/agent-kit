@@ -5,18 +5,18 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const name = 'antigravity-bridge-ui';
-export const inject = ['connection'];
+export const inject = ['connection', 'webServer'];
 export const RPC_CHANNEL = '/dsh-antigravity-bridge';
 
 const CONV_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
 
 const KNOWN_MCP_CATALOG = {
   antigravity_bridge: {
-    label: 'Antigravity 单向记忆与子代理桥',
-    labelEn: 'Antigravity Memory & Subagent Bridge',
-    tag: 'Memory + SubAgent',
-    description: '单向读取 Antigravity 历史对话/产物记忆（100% 剥离 CoT），并可反向调度 Gemini 4 / Claude 5.5 隔离池子代理。',
-    descriptionEn: 'One-way CoT-stripped Antigravity memory reader & isolated Gemini 4 / Claude 5.5 sub-agent dispatcher.',
+    label: 'Antigravity 单向记忆与授权回传桥',
+    labelEn: 'Antigravity One-Way Memory & Authorized Handoff Bridge',
+    tag: 'One-Way Memory',
+    description: '单向读取 Antigravity 历史对话/产物记忆（100% 剥离 CoT），并支持经用户显式授权的干净结果回传（子 Agent 严格限定仅用 DSH 内部模型）。',
+    descriptionEn: 'One-way CoT-stripped Antigravity memory reader & user-authorized clean handoff (sub-agents strictly restricted to DSH internal models).',
   },
   'playwright-chrome': {
     label: '谷歌浏览器无弹窗直连',
@@ -766,9 +766,14 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
   let maxTurnNum = 0;
   let latestTitle = '';
 
+  let hasSystemHead = false;
+  let hasAnySurfaceMessage = false;
   for (const ev of liveSession.log) {
     if (!ev || typeof ev !== 'object') continue;
-    if (ev.type === 'turn/start') {
+    if (ev.type === 'system/message') {
+      hasSystemHead = true;
+      hasAnySurfaceMessage = true;
+    } else if (ev.type === 'turn/start') {
       openTurn = true;
       pendingUserMsgId = '';
       turnHasAssistant = false;
@@ -776,6 +781,7 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
         maxTurnNum = ev.data.turn;
       }
     } else if (ev.type === 'user/message') {
+      hasAnySurfaceMessage = true;
       const uid = String(ev.data?.id || '');
       pendingUserMsgId = uid;
       if (uid.startsWith('agy-u-') && !uid.endsWith('-init')) {
@@ -786,6 +792,7 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
         }
       }
     } else if (ev.type === 'assistant/message') {
+      hasAnySurfaceMessage = true;
       turnHasAssistant = true;
     } else if (ev.type === 'turn/end') {
       if (openTurn && pendingUserMsgId && turnHasAssistant) {
@@ -799,8 +806,9 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
     }
   }
 
-  // Defer cleanly whenever an active turn in DSH has not yet reached `turn/end`
-  if (openTurn) {
+  // Defer cleanly whenever an active turn in DSH has not yet reached `turn/end`,
+  // OR if a legacy v0 session already has surface messages without a protected system/message head at surface[0].
+  if (openTurn || (hasAnySurfaceMessage && !hasSystemHead)) {
     return { appendedTurns: 0, deferred: true };
   }
 
@@ -814,11 +822,34 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
 
     const nextTurn = maxTurnNum + 1;
     let startedTurn = false;
+    let startedStep = false;
     try {
       liveSession.append('turn/start', { turn: nextTurn });
       startedTurn = true;
       maxTurnNum = nextTurn;
-      const uEv = liveSession.append(
+      liveSession.append('step/start', { turn: nextTurn, step: 1 });
+      startedStep = true;
+      if (!hasSystemHead) {
+        liveSession.append(
+          'system/message',
+          {
+            turn: nextTurn,
+            step: 1,
+            message: {
+              id: `agy-sys-${crypto.randomUUID().slice(0, 8)}`,
+              role: 'system',
+              content: [],
+              source: {
+                kind: 'system-prompt',
+                sections: [],
+              },
+            },
+          },
+          { surfaceOp: 'append' }
+        );
+        hasSystemHead = true;
+      }
+      liveSession.append(
         'user/message',
         {
           id: p.userMsgId,
@@ -833,6 +864,7 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
         {
           turn: nextTurn,
           step: 1,
+          stream: [],
           message: {
             id: p.assistantMsgId,
             role: 'assistant',
@@ -844,8 +876,10 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
             },
           },
         },
-        { surfaceOp: 'append', sourceEventSeqs: [uEv.seq] }
+        { surfaceOp: 'append' }
       );
+      liveSession.append('step/end', { turn: nextTurn, step: 1 });
+      startedStep = false;
       liveSession.append('turn/end', {
         turn: nextTurn,
         reason: { kind: 'completed' },
@@ -853,6 +887,11 @@ function appendMissingTurnsToLiveSession(ctx, sp) {
       completedUserIds.add(p.userMsgId);
       appendedTurns += 1;
     } catch {
+      if (startedStep) {
+        try {
+          liveSession.append('step/end', { turn: nextTurn, step: 1 });
+        } catch {}
+      }
       if (startedTurn) {
         try {
           liveSession.append('turn/end', {

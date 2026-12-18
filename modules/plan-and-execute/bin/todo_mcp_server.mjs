@@ -1178,6 +1178,11 @@ function isAppOnlyTool(tool) {
 }
 
 function listToolsForClient() {
+  // Inside DeepSeek Harness (`DSH_TODO_ONLY=1`), expose strictly Todo HUD tools (`todo_open_box`, `todo_tick`)
+  // and never expose Codex / Antigravity model-management or external_model_ask tools.
+  if (process.env.DSH_TODO_ONLY === '1') {
+    return [...TOOLS];
+  }
   // Codex has no MCP App host: hide app-only tools so its model never sees them.
   const usage = clientKind === 'codex' ? USAGE_TOOLS.filter((t) => !isAppOnlyTool(t)) : USAGE_TOOLS;
   return [...TOOLS, ...usage];
@@ -1736,6 +1741,19 @@ async function handleRequest(req) {
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
+
+      if (process.env.DSH_TODO_ONLY === '1' && name !== 'todo_open_box' && name !== 'todo_tick') {
+        send({
+          jsonrpc: '2.0',
+          id,
+          result: toolResult(
+            `安全隔离拦截：DeepSeek Harness 环境下 plan_todo 仅开放 todo_open_box 与 todo_tick（拒绝调用 ${String(name || '')}）。`,
+            null,
+            true
+          ),
+        });
+        return;
+      }
 
       if (USAGE_TOOL_NAMES.has(name)) {
         const usageResult = await handleUsageTool(name, args);

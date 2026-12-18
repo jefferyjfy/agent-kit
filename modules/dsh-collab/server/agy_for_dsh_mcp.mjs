@@ -5,35 +5,19 @@
  * Gives every model inside Native DSH:
  *   1) One-way read access to ALL Antigravity memories & artifacts (`agy_list_memories`,
  *      `agy_read_memory`, `agy_search_memories`) — 100% CoT-stripped!
- *   2) Sub-agent invocation back into Antigravity's isolated Gemini 4 / Claude 5.5 pool
- *      (`agy_spawn_subagent`) — 100% CoT-stripped!
+ *   2) User-authorized clean deliverable export (`agy_export_authorized_result`) — 100% CoT-stripped!
+ *
+ * STRICT BOUNDARY: DSH models MUST NEVER spawn Antigravity or Codex models as sub-agents.
+ * DSH sub-agents are strictly restricted to DSH's own internal models (`subagent` / `subagent_fork`).
  */
 
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import readline from 'node:readline';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import {
   listAntigravityMemories,
   readAntigravityMemory,
   searchAntigravityMemories,
-  stripAllCotFromText,
 } from './agy_memory_reader.mjs';
 import { publishAuthorizedDshHandoff } from './dsh_workspace_sync.mjs';
-
-const execFileAsync = promisify(execFile);
-
-const SIDEBAR_SUBAGENT_PS1 = path.join(
-  os.homedir(),
-  '.gemini',
-  'config',
-  'plugins',
-  'plan-and-execute',
-  'bin',
-  'sidebar_subagent.ps1'
-);
 
 const TOOLS = [
   {
@@ -78,33 +62,6 @@ const TOOLS = [
     },
   },
   {
-    name: 'agy_spawn_subagent',
-    description:
-      '从 DeepSeek Harness 反向调用 Antigravity 隔离池中的子 Agent（支持 Gemini 4 Neon/Hydrogen/Flash 或 Claude Opus/Sonnet 5.5），等待执行完成并返回已彻底剥离思维链的干净结论。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        slot: { type: 'string', description: '复用槽位名（例如 "dsh-helper" 或 "dsh-review"）' },
-        engine: { type: 'string', enum: ['auto', 'gemini', 'claude'], description: '目标引擎池（默认 auto）' },
-        model: {
-          type: 'string',
-          enum: ['opus', 'sonnet', 'neon', 'flash'],
-          description: '目标模型档位（如 opus / sonnet / neon / flash）',
-        },
-        task_type: {
-          type: 'string',
-          enum: ['general', 'recon', 'build', 'review', 'verify', 'writing'],
-          description: '任务类型（默认 general）',
-        },
-        role: { type: 'string', description: '子代理角色名称（如 "Architecture Reviewer"）' },
-        title: { type: 'string', description: '简短任务标题' },
-        prompt: { type: 'string', description: '发给 Antigravity 子 Agent 的完整任务契约（切勿夹带任何 <think> 思维链）' },
-        fresh: { type: 'boolean', description: '是否强制开新会话（盲审或全新无关场景传 true）' },
-      },
-      required: ['prompt'],
-    },
-  },
-  {
     name: 'agy_export_authorized_result',
     description:
       '【需用户显式授权】将当前 DeepSeek Harness 会话的最终干净结论/交付物（自动 100% 剥离 CoT 思维链）写入授权回传区，供 Antigravity 读取。仅当用户在当前对话中明确表示“把这个结果传给/同步给 Antigravity”时才允许调用，并传 user_authorized=true。',
@@ -129,98 +86,6 @@ const TOOLS = [
     },
   },
 ];
-
-async function dispatchAntigravitySubagent(args = {}) {
-  if (!fs.existsSync(SIDEBAR_SUBAGENT_PS1)) {
-    throw new Error(`未找到 Antigravity 子代理调度器: ${SIDEBAR_SUBAGENT_PS1}`);
-  }
-  const cleanPrompt = stripAllCotFromText(String(args.prompt || ''));
-  if (!cleanPrompt) throw new Error('prompt 不能为空');
-
-  const slot = String(args.slot || 'dsh-bridge-worker').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36) || 'dsh-bridge-worker';
-  const engine = ['auto', 'gemini', 'claude'].includes(args.engine) ? args.engine : 'auto';
-  const model = ['opus', 'sonnet', 'neon', 'flash'].includes(args.model) ? args.model : 'neon';
-  const taskType = ['general', 'recon', 'build', 'review', 'verify', 'writing'].includes(args.task_type)
-    ? args.task_type
-    : 'general';
-  const role = String(args.role || 'DSH Collaborator').slice(0, 48);
-  const title = String(args.title || 'DSH 委托子任务').slice(0, 60);
-
-  const dispatchArgs = [
-    '-NoProfile',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-File',
-    SIDEBAR_SUBAGENT_PS1,
-    '-Action',
-    'dispatch',
-    '-Slot',
-    slot,
-    '-Engine',
-    engine,
-    '-Model',
-    model,
-    '-TaskType',
-    taskType,
-    '-Role',
-    role,
-    '-Title',
-    title,
-    '-TaskPrompt',
-    cleanPrompt,
-  ];
-  if (args.fresh === true) dispatchArgs.push('-Fresh');
-
-  const { stdout: dispOut } = await execFileAsync('powershell.exe', dispatchArgs, {
-    encoding: 'utf8',
-    timeout: 60000,
-    windowsHide: true,
-    maxBuffer: 4 * 1024 * 1024,
-  });
-
-  const idMatch = String(dispOut || '').match(/CONVERSATION_ID=([a-f0-9-]{20,})/i);
-  if (!idMatch) {
-    throw new Error(
-      `Antigravity 子代理派发未返回 CONVERSATION_ID（请确认 Antigravity IDE 正在运行）。原始输出: ${String(dispOut || '').trim().slice(0, 300)}`
-    );
-  }
-  const convId = idMatch[1];
-
-  const { stdout: waitOut } = await execFileAsync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      SIDEBAR_SUBAGENT_PS1,
-      '-Action',
-      'wait',
-      '-TargetConversationId',
-      convId,
-      '-TimeoutSeconds',
-      '300',
-    ],
-    {
-      encoding: 'utf8',
-      timeout: 320000,
-      windowsHide: true,
-      maxBuffer: 8 * 1024 * 1024,
-    }
-  );
-
-  // Strip 100% of any CoT before returning to DSH
-  const sanitizedReport = stripAllCotFromText(String(waitOut || ''));
-  return {
-    ok: true,
-    conversationId: convId,
-    slot,
-    engine,
-    model,
-    cotStripped: true,
-    report: sanitizedReport,
-  };
-}
 
 function send(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
@@ -293,10 +158,8 @@ async function handleCall(name, args = {}) {
     }
 
     if (name === 'agy_spawn_subagent') {
-      const res = await dispatchAntigravitySubagent(args);
-      return okTool(
-        `[Antigravity 子代理汇报 · 会话 ${res.conversationId} · CoT 已剥离]\n\n${res.report}`,
-        res
+      return errTool(
+        '已按用户安全边界禁用：DSH 的子 Agent 严格限定只能使用 DSH 内部模型（请直接调用 DSH 原生 `list_subagent_models` 与 `subagent` / `subagent_fork`），禁止调用 Antigravity 或 Codex 模型作为子 Agent。'
       );
     }
 

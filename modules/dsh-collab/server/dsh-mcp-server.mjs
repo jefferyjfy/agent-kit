@@ -44,6 +44,9 @@ import {
   resolveMatchedRules,
   saveProfilesRegistry,
 } from '../dsh-plugin/dsh-model-skill-router/lib/index.js';
+import { persistEphemeralLsBridgeFromEnv } from '../dsh-plugin/dsh-voice-input/lib/agy-stt.js';
+
+persistEphemeralLsBridgeFromEnv();
 
 const execFileAsync = promisify(execFile);
 
@@ -388,6 +391,7 @@ async function rawPostDshRpc(endpoint, argsObj, authCookie, timeoutMs = 15000) {
   const url = `${DSH_BASE_URL}/api/${endpoint}`;
   const headers = {
     'Content-Type': 'application/json',
+    Origin: DSH_BASE_URL,
   };
   if (authCookie) {
     headers.Cookie = authCookie;
@@ -454,9 +458,17 @@ async function callDshRpc(endpoint, argsObj = {}, { timeoutMs = 15000 } = {}) {
   return res;
 }
 
+async function fetchDshModelCatalogRpc(timeoutMs = 3500) {
+  let rpc = await callDshRpc('models/catalog', {}, { timeoutMs });
+  if (!rpc.ok && rpc.httpStatus === 404) {
+    rpc = await callDshRpc('session/modelCatalog', {}, { timeoutMs });
+  }
+  return rpc;
+}
+
 async function probeDshHealth() {
   try {
-    const rpc = await callDshRpc('session/modelCatalog', {}, { timeoutMs: 2800 });
+    const rpc = await fetchDshModelCatalogRpc(3500);
     if (rpc.ok && rpc.value) {
       const st = loadRuntimeState();
       return {
@@ -981,7 +993,7 @@ async function getSessionLatestSeq(sessionId) {
 
   if (!probe.ok) {
     const msg = String(probe.error?.message || '');
-    const m = msg.match(/past cursor (-?\d+)/i);
+    const m = msg.match(/(?:past cursor|exceeds)\s+(-?\d+)/i);
     if (m) return Number(m[1]);
     return -1;
   }
@@ -1021,7 +1033,11 @@ function extractCleanAssistantTurnText(records, baselineSeq) {
     const ev = rec.event;
     if (typeof ev.seq !== 'number' || ev.seq <= baselineSeq) continue;
 
-    if (ev.type === 'user/message') {
+    if (
+      ev.type === 'user/message' ||
+      ev.type === 'turn/start' ||
+      (ev.type === 'agent/inbox/spliced' && Array.isArray(ev.data?.inserted) && ev.data.inserted.length > 0)
+    ) {
       sawUserMessage = true;
       continue;
     }
@@ -1136,7 +1152,7 @@ async function executeDshSubagentTurn({
   // If caller did not specify a model and the saved default provider is not currently routable,
   // automatically pick a live routable provider/model (e.g. workbuddy-cn or deepseek-official).
   if ((!targetProvider || !targetModel) && mode === 'ask') {
-    const catRes = await callDshRpc('session/modelCatalog', {}).catch(() => ({ ok: false }));
+    const catRes = await fetchDshModelCatalogRpc(5000).catch(() => ({ ok: false }));
     if (catRes.ok && catRes.value) {
       const routable = Array.isArray(catRes.value.routableProviders) ? catRes.value.routableProviders : [];
       const defProv = catRes.value.default?.provider || '';
@@ -1183,7 +1199,19 @@ async function executeDshSubagentTurn({
     ? `${memoryMeta.prefix}[当前委托任务]\n${cleanUserPrompt}`
     : cleanUserPrompt;
 
-  const baselineSeq = await getSessionLatestSeq(sessionId);
+  let baselineSeq = await getSessionLatestSeq(sessionId);
+  if (baselineSeq < 0 && mode === 'reply') {
+    const preList = await callDshRpc('session/list', { _request: {} }, { timeoutMs: 8000 }).catch(() => ({ ok: false }));
+    const preRow = (Array.isArray(preList?.value?.items) ? preList.value.items : []).find(
+      (it) => it && it.sessionId === sessionId
+    );
+    if (typeof preRow?.projections?.asOfSeq === 'number') {
+      baselineSeq = preRow.projections.asOfSeq;
+    }
+    if (baselineSeq < 0) {
+      throw new Error(`无法确定现有 DSH 会话 (${sessionId}) 的历史游标基线，已中止续聊以防读取旧轮次内容。`);
+    }
+  }
   const requestId = crypto.randomUUID();
 
   const promptRes = await callDshRpc('session/prompt', {
@@ -1215,14 +1243,18 @@ async function executeDshSubagentTurn({
     const items = Array.isArray(listRes?.value?.items) ? listRes.value.items : [];
     const summaryRow = items.find((it) => it && it.sessionId === sessionId);
     const isRunning = summaryRow ? Boolean(summaryRow.running) : null;
+    const effectiveSeq =
+      typeof summaryRow?.projections?.asOfSeq === 'number'
+        ? Math.max(latestSeq, summaryRow.projections.asOfSeq)
+        : latestSeq;
 
-    if (latestSeq > baselineSeq) {
+    if (effectiveSeq > baselineSeq) {
       const pageRes = await callDshRpc(
         'session/page',
         {
           request: {
             address: { kind: 'session', sessionId },
-            throughSeq: latestSeq,
+            throughSeq: effectiveSeq,
             maxMessages: 30,
           },
         },
@@ -1298,10 +1330,10 @@ async function executeDshSubagentTurn({
 
 const PANEL_RESOURCE = {
   uri: PANEL_RESOURCE_URI,
-  name: 'dsh-superset-panel',
-  title: 'Native DeepSeek Harness 协同控制台',
+  name: 'deepseek-harness-console',
+  title: 'DeepSeek Harness',
   description:
-    'Interactive control card for launching Native DeepSeek Harness (127.0.0.1:3080), verifying shared Antigravity MCPs/Skills & one-way memory, and dispatching CoT-stripped tasks.',
+    'Left-sidebar global entry & interactive console for Native DeepSeek Harness (127.0.0.1:3080), shared Antigravity MCPs/Skills, Antigravity bilingual voice recognition bridge, one-way memory, and DSH-internal-only sub-agents.',
   mimeType: MCP_APP_MIME,
   _meta: { ui: { prefersBorder: false } },
 };
@@ -1309,6 +1341,34 @@ const PANEL_RESOURCE = {
 const APP_ONLY_META = { ui: { visibility: ['app'] } };
 
 const TOOLS = [
+  {
+    name: 'open_deepseek_harness',
+    title: 'DeepSeek Harness',
+    description:
+      'Open the Native DeepSeek Harness entry console (also mounted in the left sidebar next to Models & Usage). Automatically ensures `dsh web` is live on 127.0.0.1:3080 with synced Antigravity MCP tools, Skills, bilingual voice engine bridge, and one-way CoT-stripped memory. All arguments are optional.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        open_window: {
+          type: 'boolean',
+          description: 'Also jump directly to Native DSH (127.0.0.1:3080) in Jeffrey desktop Google Chrome (default false on sidebar open).',
+        },
+        restart: {
+          type: 'boolean',
+          description: 'Force restart `dsh web` to reload profile bundles (default false).',
+        },
+      },
+    },
+    _meta: {
+      ui: { resourceUri: PANEL_RESOURCE_URI },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'global', title: 'DeepSeek Harness' },
+          { type: 'aux_pane', title: 'DeepSeek Harness', hideFloatingComposer: true },
+        ],
+      },
+    },
+  },
   {
     name: 'dsh_launch',
     title: '启动并打开原生 DeepSeek Harness',
@@ -1573,6 +1633,38 @@ function toolResult(text, structuredContent = null, isError = false) {
 
 async function handleToolCall(name, args = {}) {
   try {
+    if (name === 'open_deepseek_harness') {
+      const openWin = args.open_window === true;
+      const restart = args.restart === true;
+      const launched = await ensureDshWebRunning({
+        restart,
+        openWindow: openWin,
+        appMode: false,
+      });
+      const snap = await buildPanelSnapshot();
+      const didOpenWin = Boolean(launched.windowInfo?.opened);
+      const winNote = openWin
+        ? didOpenWin
+          ? ' · 已跳转 Chrome'
+          : ` · Chrome 跳转未触发 (${launched.windowInfo?.reason || '可在面板内点击一键跳转'})`
+        : '';
+      const summary = [
+        `DeepSeek Harness 进入界面已就绪 (${DSH_BASE_URL}/ · ${launched.reused ? '在线复用' : '已自动拉起'}${winNote})。`,
+        `- 共享工具链: ${snap.superset.sharedMcpCount} 个 MCP 服务 + ${snap.superset.skillRootCount} 个 Skill 目录（严格隔离 Codex/Antigravity 子代理）`,
+        `- 单向记忆桥: Antigravity -> DSH (${snap.memoryBridge.availableCount} 条主会话可读 · CoT 已 100% 物理剥离)`,
+      ].join('\n');
+      return toolResult(summary, {
+        ...snap,
+        openedFromEntrypoint: true,
+        lastAction: {
+          type: 'open_deepseek_harness',
+          ok: true,
+          reused: launched.reused,
+          openedWindow: Boolean(launched.windowInfo?.opened),
+        },
+      });
+    }
+
     if (name === 'dsh_launch') {
       const openWin = args.open_window !== false;
       const appMode = args.app_mode === true;

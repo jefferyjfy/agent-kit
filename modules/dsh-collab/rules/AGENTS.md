@@ -1,6 +1,6 @@
 # Antigravity × Native DeepSeek Harness (DSH) Superset & CoT-Firewall Rule (`dsh-collab`)
 
-You have access to `dsh-collab_dsh-bridge` (`dsh_launch`, `dsh_status`, `dsh_models`, `dsh_ask`, `dsh_reply`, `dsh_sync`, `dsh_list_authorized_results`, `dsh_read_authorized_result`, `dsh_model_profiles`), which integrates the user's **authentic local DeepSeek Harness (`@deepseek-ai/dsh`, `127.0.0.1:3080`)** directly as an Antigravity superset plugin.
+You have access to `dsh-collab_dsh-bridge` (`open_deepseek_harness`, `dsh_launch`, `dsh_status`, `dsh_models`, `dsh_ask`, `dsh_reply`, `dsh_sync`, `dsh_list_authorized_results`, `dsh_read_authorized_result`, `dsh_model_profiles`), which integrates the user's **authentic local DeepSeek Harness (`@deepseek-ai/dsh` v0.3.0-rc.3, `127.0.0.1:3080`)** directly into Antigravity's left sidebar (`DeepSeek Harness`, right next to `Models & Usage`).
 
 ## 1. Real-Time One-Way Workspace/Memory Containment (`Antigravity ⊆ DSH`) & Mutual CoT Hiding
 
@@ -12,9 +12,9 @@ You have access to `dsh-collab_dsh-bridge` (`dsh_launch`, `dsh_status`, `dsh_mod
    - **Antigravity MUST NEVER read or ingest DSH's CoT**, preventing lower-tier model reasoning chains from contaminating Claude 5.5 or Gemini 4.
    - Clean final deliverables from DSH may only be read by Antigravity via **`dsh_ask` / `dsh_reply`** (for delegated tasks) OR **`dsh_list_authorized_results` / `dsh_read_authorized_result`** after the user explicitly authorizes exporting a CoT-stripped result inside DSH (`agy_export_authorized_result` / `Antigravity 共享中心`).
 
-## 2. Launching & Mutual Sub-Agent Delegation
+## 2. Left-Sidebar Entry, Bilingual Voice Sharing & Strict One-Way Sub-Agent Boundary
 
-- **1-Click Launch & Window Jump**: When the user asks to open/start DeepSeek Harness (or clicks `启动 DeepSeek Harness ↗` in `Models & Usage`), call `dsh_launch` — this auto-syncs all Antigravity stdio MCP plugins (`playwright-chrome`, `skydive`, `overleaf-bridge`, `codex-collab-bridge`, `workbuddy-bridge`, `plan_todo`, `antigravity_bridge`) and all Antigravity Skills into DSH, boots native `dsh web`, and jumps straight to the native DSH window in Jeffrey's Chrome.
-- **Bidirectional Sub-Agents**:
-  - From Antigravity → DSH: call `dsh_ask(prompt, provider?, model?, share_current_memory?)` / `dsh_reply(session_id, prompt)`.
-  - From DSH → Antigravity: inside DSH, any model can call `mcp__antigravity_bridge__agy_spawn_subagent` to dispatch an isolated Gemini 4 or Claude 5.5 worker and receive a CoT-stripped report.
+- **Left-Sidebar `DeepSeek Harness` Entry & 1-Click Launch**: Clicking `DeepSeek Harness` in Antigravity's left sidebar invokes `open_deepseek_harness`, ensuring native `dsh web` is running on `127.0.0.1:3080` with shared utility MCP plugins (`plan_todo`, `playwright-chrome`, `chrome-devtools`, `skydive`, `overleaf-bridge`, `antigravity_bridge`), clean Skills, and Antigravity's bilingual streaming speech recognition engine (`StreamAudioTranscription`). Use `dsh_launch` to jump directly into Jeffrey's Chrome window.
+- **Strict Asymmetric Sub-Agent Boundary**:
+  - **Antigravity → DSH (Allowed)**: Antigravity may delegate tasks to DSH via `dsh_ask(prompt, provider?, model?, share_current_memory?)` / `dsh_reply(session_id, prompt)` (100% CoT-stripped).
+  - **DSH → Internal DSH Models ONLY (Antigravity & Codex Strictly Forbidden)**: Inside DSH, models spawn sub-agents exclusively across **DSH's own internal models** (`subagent` / `subagent_fork` / `list_subagent_models`, e.g., `deepseek-coder`, `deepseek-v4.1-flash`, `deepseek-v4-pro`, `kimi-k3.1-pro`, `glm-5.4`). DSH **MUST NEVER** mount `codex-collab-bridge` or spawn Antigravity/Codex sub-agents.

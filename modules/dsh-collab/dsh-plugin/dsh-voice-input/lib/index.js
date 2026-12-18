@@ -3,12 +3,23 @@ import os from 'node:os';
 import path from 'node:path';
 import { synthesize } from './edge-tts.js';
 import { synthesizeWavLocal, transcribeWavLocal } from './win-stt.js';
+import {
+  finalizeAntigravityStream,
+  openAntigravitySseStream,
+  persistEphemeralLsBridgeFromEnv,
+  probeAntigravityLsAlive,
+  pushAntigravityPcmChunk,
+  transcribeWavViaAntigravity,
+} from './agy-stt.js';
 
 export const name = 'dsh-voice-input';
 export const inject = [];
 
 const TTS_ROUTE = '/_dsh/voice/tts';
 const STT_ROUTE = '/_dsh/voice/stt';
+const AGY_OPEN_ROUTE = '/_dsh/voice/agy-stream/open';
+const AGY_CHUNK_ROUTE = '/_dsh/voice/agy-stream/chunk';
+const AGY_END_ROUTE = '/_dsh/voice/agy-stream/end';
 const CFG_ROUTE = '/_dsh/voice/config';
 const HEALTH_ROUTE = '/_dsh/voice/health';
 
@@ -23,7 +34,7 @@ const DEFAULT_CFG = {
 
 const VALID_LANGS = new Set(['zh-CN', 'en-US']);
 const VALID_MODES = new Set(['click', 'hold']);
-const VALID_ENGINES = new Set(['auto', 'browser', 'local']);
+const VALID_ENGINES = new Set(['auto', 'antigravity', 'browser', 'local']);
 
 function getConfigPath() {
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
@@ -260,6 +271,23 @@ async function handleStt(req, res) {
   }
   const langHeader = String(req.headers['x-voice-lang'] || loadConfig().lang || 'zh-CN').trim();
   const lang = langHeader === 'en-US' ? 'en-US' : 'zh-CN';
+  const preferLocalOnly = String(req.headers['x-voice-engine'] || '').trim() === 'local';
+  if (!preferLocalOnly) {
+    try {
+      const agyOut = await transcribeWavViaAntigravity(wavBuf);
+      if (agyOut && typeof agyOut.text === 'string') {
+        sendJson(res, 200, {
+          ok: true,
+          text: agyOut.text.trim(),
+          culture: 'bilingual-zh-en',
+          engine: agyOut.engine || 'antigravity-bilingual-ls',
+        });
+        return;
+      }
+    } catch {
+      // Seamlessly fall back to Windows local SpeechRecognitionEngine when Antigravity IDE is closed
+    }
+  }
   try {
     const out = await transcribeWavLocal(wavBuf, lang);
     sendJson(res, 200, {
@@ -276,7 +304,74 @@ async function handleStt(req, res) {
   }
 }
 
+async function handleAgyStreamOpen(req, res) {
+  if (req.method !== 'POST') {
+    res.writeHead(405, { Allow: 'POST' });
+    res.end();
+    return;
+  }
+  if (!sameOriginLoopback(req, true)) {
+    sendJson(res, 403, { ok: false, error: { code: 'origin-rejected', message: 'loopback same-origin required' } });
+    return;
+  }
+  let opts = {};
+  try {
+    const buf = await readBodyBuffer(req, 16384);
+    if (buf.length > 0) opts = JSON.parse(buf.toString('utf8'));
+  } catch {}
+  const opened = await openAntigravitySseStream(req, res, opts || {});
+  if (!opened.ok && !opened.handledSse) {
+    sendJson(res, opened.status || 503, { ok: false, error: opened.error });
+  }
+}
+
+async function handleAgyStreamChunk(req, res) {
+  if (req.method !== 'POST') {
+    res.writeHead(405, { Allow: 'POST' });
+    res.end();
+    return;
+  }
+  if (!sameOriginLoopback(req, true)) {
+    sendJson(res, 403, { ok: false, error: { code: 'origin-rejected', message: 'loopback same-origin required' } });
+    return;
+  }
+  const sid = String(req.headers['x-agy-voice-sid'] || '').trim();
+  if (!sid) {
+    sendJson(res, 400, { ok: false, error: { code: 'missing-sid', message: 'x-agy-voice-sid required' } });
+    return;
+  }
+  let pcmBuf;
+  try {
+    pcmBuf = await readBodyBuffer(req, 512 * 1024);
+  } catch {
+    sendJson(res, 413, { ok: false, error: { code: 'too-large', message: 'pcm chunk too large' } });
+    return;
+  }
+  const result = await pushAntigravityPcmChunk(sid, pcmBuf);
+  sendJson(res, result.ok ? 200 : result.status || 502, result);
+}
+
+async function handleAgyStreamEnd(req, res) {
+  if (req.method !== 'POST') {
+    res.writeHead(405, { Allow: 'POST' });
+    res.end();
+    return;
+  }
+  if (!sameOriginLoopback(req, true)) {
+    sendJson(res, 403, { ok: false, error: { code: 'origin-rejected', message: 'loopback same-origin required' } });
+    return;
+  }
+  const sid = String(req.headers['x-agy-voice-sid'] || '').trim();
+  if (!sid) {
+    sendJson(res, 400, { ok: false, error: { code: 'missing-sid', message: 'x-agy-voice-sid required' } });
+    return;
+  }
+  const result = await finalizeAntigravityStream(sid);
+  sendJson(res, result.ok ? 200 : result.status || 502, result);
+}
+
 export function apply(ctx) {
+  persistEphemeralLsBridgeFromEnv();
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
       const d1 = webCtx.webServer.register({
@@ -296,17 +391,34 @@ export function apply(ctx) {
       });
       const d4 = webCtx.webServer.register({
         kind: 'exact',
+        path: AGY_OPEN_ROUTE,
+        handler: (req, res) => void handleAgyStreamOpen(req, res).catch(() => sendJson(res, 500, { ok: false })),
+      });
+      const d5 = webCtx.webServer.register({
+        kind: 'exact',
+        path: AGY_CHUNK_ROUTE,
+        handler: (req, res) => void handleAgyStreamChunk(req, res).catch(() => sendJson(res, 500, { ok: false })),
+      });
+      const d6 = webCtx.webServer.register({
+        kind: 'exact',
+        path: AGY_END_ROUTE,
+        handler: (req, res) => void handleAgyStreamEnd(req, res).catch(() => sendJson(res, 500, { ok: false })),
+      });
+      const d7 = webCtx.webServer.register({
+        kind: 'exact',
         path: HEALTH_ROUTE,
-        handler: (req, res) => {
+        handler: async (req, res) => {
           if (!sameOriginLoopback(req, false)) {
             sendJson(res, 403, { ok: false });
             return;
           }
+          const agyBridge = await probeAntigravityLsAlive();
           sendJson(res, 200, {
             ok: true,
             plugin: 'dsh-voice-input',
-            version: '1.0.0',
-            routes: [TTS_ROUTE, STT_ROUTE, CFG_ROUTE, HEALTH_ROUTE],
+            version: '3.0.0',
+            routes: [TTS_ROUTE, STT_ROUTE, AGY_OPEN_ROUTE, AGY_CHUNK_ROUTE, AGY_END_ROUTE, CFG_ROUTE, HEALTH_ROUTE],
+            antigravitySpeechBridge: agyBridge,
             platform: process.platform,
           });
         },
@@ -316,6 +428,9 @@ export function apply(ctx) {
         d2();
         d3();
         d4();
+        d5();
+        d6();
+        d7();
       };
     }, 'dsh-voice-input: web routes');
   });

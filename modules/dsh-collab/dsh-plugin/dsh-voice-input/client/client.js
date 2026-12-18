@@ -14,6 +14,9 @@ window.__ModuleLoader__.load({
     const NS = "voiceInput";
     const TTS_ROUTE = "/_dsh/voice/tts";
     const STT_ROUTE = "/_dsh/voice/stt";
+    const AGY_OPEN_ROUTE = "/_dsh/voice/agy-stream/open";
+    const AGY_CHUNK_ROUTE = "/_dsh/voice/agy-stream/chunk";
+    const AGY_END_ROUTE = "/_dsh/voice/agy-stream/end";
     const HIGHLIGHT_NAME = "dsh-voice-preview";
 
     const LS_SHORTCUT = "dsh-voice-input.shortcut";
@@ -117,8 +120,8 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       "settings.shortcutDesc": "点击麦克风或按快捷键即进入实时语音模式：边说边在输入框内实时跳出浅灰色预览文字，再次点击红色麦克风立即转为真白正文。",
       "settings.recordPrompt": "请按下快捷键（Esc 取消）…",
       "settings.saved": "已保存并即时生效",
-      "settings.recTitle": "实时流式语音引擎与语言",
-      "settings.recDesc": "默认优先启用 Chrome 本机离线神经流式识别（processLocally = true，毫秒级上屏、零外网依赖），未安装语音包时自动下载并以 Windows 本机流式转写无缝兜底。",
+      "settings.recTitle": "实时流式语音引擎（同源复用 Antigravity 中英混说识别）",
+      "settings.recDesc": "默认直接复用 Antigravity 原生双语流式语音引擎（StreamAudioTranscription，中英文与技术词汇混说精准识别、毫秒级浅灰预览、点红麦转真白）；当 Antigravity 未运行时自动无感回退本机流式识别。",
       "settings.ttsTitle": "AI 回复朗读（神经网络音色）",
       "settings.ttsDesc": "消息下方提供一键语音朗读。",
       "settings.preview": "试听音色",
@@ -250,6 +253,53 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
       }
       return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    function encodePcm16kMonoBytes(floatChunks, inputSampleRate) {
+      let totalLen = 0;
+      for (const c of floatChunks) totalLen += c.length;
+      if (totalLen === 0) return new Uint8Array(0);
+      const merged = new Float32Array(totalLen);
+      let off = 0;
+      for (const c of floatChunks) {
+        merged.set(c, off);
+        off += c.length;
+      }
+      const targetRate = 16000;
+      const ratio = inputSampleRate / targetRate;
+      const outLen = Math.max(1, Math.floor(merged.length / ratio));
+      const buf = new ArrayBuffer(outLen * 2);
+      const view = new DataView(buf);
+      for (let i = 0; i < outLen; i++) {
+        const srcIdx = Math.min(merged.length - 1, Math.floor(i * ratio));
+        const s = Math.max(-1, Math.min(1, merged[srcIdx]));
+        view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      }
+      return new Uint8Array(buf);
+    }
+
+    function isCjkChar(ch) {
+      if (!ch) return false;
+      const cp = ch.codePointAt(0) || 0;
+      return (
+        (cp >= 0x4e00 && cp <= 0x9fff) ||
+        (cp >= 0x3400 && cp <= 0x4dbf) ||
+        (cp >= 0x3000 && cp <= 0x303f) ||
+        (cp >= 0xff01 && cp <= 0xff60)
+      );
+    }
+
+    function smartJoinVoiceSegments(prev, next) {
+      const a = String(prev || "");
+      const b = String(next || "");
+      if (!a) return b;
+      if (!b) return a;
+      const lastA = Array.from(a).pop();
+      const firstB = Array.from(b)[0];
+      if (!lastA || !firstB || /\s/u.test(lastA) || /\s/u.test(firstB)) return a + b;
+      if (/^[.,!?;:)\]\u3001\u3002\uff01\uff09\uff0c\uff1a\uff1b\uff1f]/u.test(firstB)) return a + b;
+      if (isCjkChar(lastA) && isCjkChar(firstB)) return a + b;
+      return `${a} ${b}`;
     }
 
     /**
@@ -426,7 +476,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
           syncPreviewGrayHighlight(false, 0);
           return;
         }
-        const spoken = (committedVoiceSegments + liveInterimSegment).trim();
+        const spoken = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment).trim();
         const combined = buildCombinedDraft(spoken);
         const prefixLen = baseDraftBeforeVoice.length + (spoken ? baseSeparator.length : 0);
 
@@ -627,10 +677,319 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
       }
 
       /**
-       * Primary Engine: Chrome Native On-Device Streaming SODA (`processLocally = true`)
-       * Identical to Antigravity's Electron/Chromium on-device speech engine — 0ms network delay,
-       * streams light-gray preview words into the box as you speak, and turns pure white on red-mic click!
+       * Priority #0 Engine: Exact Antigravity Bilingual Streaming Speech Engine (`StreamAudioTranscription`)
+       * Streams 16kHz s16le PCM to Antigravity's local LanguageServer and receives real-time bilingual
+       * Chinese + English mixed interim/final transcripts over SSE — 100% identical accuracy & behavior to Antigravity!
        */
+      async function startAntigravityLiveStreaming(mySeq) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          if (cfg.engine === "auto") {
+            await startOnDeviceBrowserStreaming(mySeq);
+            return;
+          }
+          if (mySeq === recSeq) {
+            starting = false;
+            syncPreviewGrayHighlight(false, 0);
+            flashError("当前浏览器未授予麦克风权限");
+          }
+          return;
+        }
+
+        let stream = null;
+        let actx = null;
+        const sseAbort = new AbortController();
+        const openTimeout = setTimeout(() => {
+          try {
+            sseAbort.abort();
+          } catch {}
+        }, 6500);
+
+        try {
+          const [mediaStream, sseRes] = await Promise.all([
+            navigator.mediaDevices.getUserMedia({
+              audio: {
+                channelCount: 1,
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              },
+            }),
+            fetch(AGY_OPEN_ROUTE, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preCursorText: baseDraftBeforeVoice }),
+              signal: sseAbort.signal,
+            }).catch(() => null),
+          ]);
+          clearTimeout(openTimeout);
+
+          stream = mediaStream;
+
+          if (stopRequestedDuringStart || mySeq !== recSeq) {
+            sseAbort.abort();
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+
+          if (!sseRes || !sseRes.ok || !sseRes.body) {
+            stream.getTracks().forEach((t) => t.stop());
+            stream = null;
+            if (cfg.engine === "auto") {
+              await startOnDeviceBrowserStreaming(mySeq);
+              return;
+            }
+            if (mySeq === recSeq) {
+              starting = false;
+              listening = false;
+              syncPreviewGrayHighlight(false, 0);
+              flashError("未检测到运行中的 Antigravity 语音服务，可切换为「自动（优先 Antigravity + 本机兜底）」");
+            }
+            return;
+          }
+
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          actx = new AudioCtx();
+          const sr = actx.sampleRate || 48000;
+          const source = actx.createMediaStreamSource(stream);
+          const proc = actx.createScriptProcessor(4096, 1, 1);
+
+          let agySid = "";
+          let floatBuffer = [];
+          let bufferedSamples = 0;
+          const flushThresholdSamples = Math.max(2048, Math.floor(sr * 0.16));
+          const preReadyPcmQueue = [];
+          let sendChain = Promise.resolve();
+          let resolveCompleteEvent;
+          const completeEventPromise = new Promise((r) => {
+            resolveCompleteEvent = r;
+          });
+
+          const handleUnexpectedStreamLoss = (reasonMsg) => {
+            if (userStopped || mySeq !== recSeq) return;
+            if (!agySid && cfg.engine === "auto") {
+              if (localRec) {
+                const cur = localRec;
+                localRec = null;
+                cur.abortNow();
+              }
+              resolveCompleteEvent();
+              void startOnDeviceBrowserStreaming(mySeq);
+              return;
+            }
+            if (localRec) {
+              const cur = localRec;
+              localRec = null;
+              cur.abortNow();
+            }
+            listening = false;
+            starting = false;
+            pushLivePreviewToComposer(false, false);
+            syncPreviewGrayHighlight(false, 0);
+            emit();
+            if (reasonMsg) flashError(reasonMsg);
+          };
+
+          const readyGuardTimer = setTimeout(() => {
+            if (!agySid && !userStopped && mySeq === recSeq) {
+              handleUnexpectedStreamLoss("Antigravity 语音流握手超时，已停止录音");
+            }
+          }, 7000);
+
+          const enqueuePcmBytes = (pcmBytes) => {
+            if (!pcmBytes || pcmBytes.byteLength === 0) return;
+            if (!agySid) {
+              if (preReadyPcmQueue.length < 64) preReadyPcmQueue.push(pcmBytes);
+              return;
+            }
+            const sidNow = agySid;
+            sendChain = sendChain
+              .then(() =>
+                fetch(AGY_CHUNK_ROUTE, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/octet-stream",
+                    "X-Agy-Voice-Sid": sidNow,
+                  },
+                  body: pcmBytes,
+                }).catch(() => {})
+              )
+              .catch(() => {});
+          };
+
+          const flushBufferedAudio = () => {
+            if (floatBuffer.length === 0) return;
+            const chunks = floatBuffer;
+            floatBuffer = [];
+            bufferedSamples = 0;
+            const pcmBytes = encodePcm16kMonoBytes(chunks, sr);
+            enqueuePcmBytes(pcmBytes);
+          };
+
+          proc.onaudioprocess = (e) => {
+            if (!listening || mySeq !== recSeq) return;
+            const ch = new Float32Array(e.inputBuffer.getChannelData(0));
+            floatBuffer.push(ch);
+            bufferedSamples += ch.length;
+            if (bufferedSamples >= flushThresholdSamples) {
+              flushBufferedAudio();
+            }
+          };
+
+          source.connect(proc);
+          proc.connect(actx.destination);
+
+          (async () => {
+            const reader = sseRes.body.getReader();
+            const decoder = new TextDecoder();
+            let sseTextBuf = "";
+            try {
+              for (;;) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                sseTextBuf += decoder.decode(value, { stream: true });
+                let boundary;
+                while ((boundary = sseTextBuf.indexOf("\n\n")) !== -1) {
+                  const rawEvent = sseTextBuf.slice(0, boundary);
+                  sseTextBuf = sseTextBuf.slice(boundary + 2);
+                  for (const line of rawEvent.split("\n")) {
+                    if (!line.startsWith("data:")) continue;
+                    const jsonStr = line.slice(5).trim();
+                    if (!jsonStr) continue;
+                    let evt;
+                    try {
+                      evt = JSON.parse(jsonStr);
+                    } catch {
+                      continue;
+                    }
+                    if (mySeq !== recSeq) return;
+
+                    if (evt.type === "ready" && evt.sid) {
+                      clearTimeout(readyGuardTimer);
+                      agySid = evt.sid;
+                      while (preReadyPcmQueue.length > 0) {
+                        enqueuePcmBytes(preReadyPcmQueue.shift());
+                      }
+                    } else if (evt.type === "transcription") {
+                      const seg = String(evt.text || "");
+                      if (evt.isFinal) {
+                        if (seg.trim()) {
+                          committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, seg.trim());
+                        }
+                        liveInterimSegment = "";
+                      } else {
+                        liveInterimSegment = seg;
+                      }
+                      if (listening && !userStopped) {
+                        pushLivePreviewToComposer(true, false);
+                        emit();
+                      }
+                    } else if (evt.type === "error") {
+                      clearTimeout(readyGuardTimer);
+                      handleUnexpectedStreamLoss(`语音服务提示：${evt.message || "流已关闭"}`);
+                      resolveCompleteEvent();
+                      return;
+                    } else if (evt.type === "complete" || evt.type === "stream_end") {
+                      clearTimeout(readyGuardTimer);
+                      if (!userStopped) {
+                        handleUnexpectedStreamLoss("");
+                      }
+                      resolveCompleteEvent();
+                      return;
+                    }
+                  }
+                }
+              }
+              clearTimeout(readyGuardTimer);
+              if (!userStopped && listening && mySeq === recSeq) {
+                handleUnexpectedStreamLoss("语音流连接已断开");
+              }
+            } catch {
+              clearTimeout(readyGuardTimer);
+              if (!userStopped && listening && mySeq === recSeq) {
+                handleUnexpectedStreamLoss("语音流连接异常中断");
+              }
+            } finally {
+              clearTimeout(readyGuardTimer);
+              resolveCompleteEvent();
+            }
+          })();
+
+          localRec = {
+            abortNow: () => {
+              clearTimeout(readyGuardTimer);
+              sseAbort.abort();
+              try {
+                proc.disconnect();
+                source.disconnect();
+                stream.getTracks().forEach((t) => t.stop());
+                void actx.close().catch(() => {});
+              } catch {}
+            },
+            stopAndFinalize: async (allowAutoSend = false) => {
+              listening = false;
+              busy = true;
+              emit();
+              try {
+                flushBufferedAudio();
+                proc.disconnect();
+                source.disconnect();
+                stream.getTracks().forEach((t) => t.stop());
+                await actx.close().catch(() => {});
+                await sendChain;
+                if (agySid) {
+                  await fetch(AGY_END_ROUTE, {
+                    method: "POST",
+                    headers: { "X-Agy-Voice-Sid": agySid },
+                  }).catch(() => {});
+                  await Promise.race([completeEventPromise, new Promise((r) => setTimeout(r, 950))]);
+                }
+              } catch {
+                // ignore tail errors
+              } finally {
+                sseAbort.abort();
+                if (mySeq === recSeq) {
+                  committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment).trim();
+                  liveInterimSegment = "";
+                  busy = false;
+                  localRec = null;
+                  pushLivePreviewToComposer(false, allowAutoSend);
+                  emit();
+                }
+              }
+            },
+          };
+
+          starting = false;
+          listening = true;
+          busy = false;
+          errorMsg = "";
+          syncPreviewGrayHighlight(true, baseDraftBeforeVoice.length);
+          emit();
+        } catch (err) {
+          sseAbort.abort();
+          if (stream) {
+            try {
+              stream.getTracks().forEach((t) => t.stop());
+            } catch {}
+          }
+          if (actx) {
+            try {
+              await actx.close();
+            } catch {}
+          }
+          if (mySeq === recSeq) {
+            if (cfg.engine === "auto" && !userStopped) {
+              await startOnDeviceBrowserStreaming(mySeq);
+              return;
+            }
+            starting = false;
+            listening = false;
+            busy = false;
+            syncPreviewGrayHighlight(false, 0);
+            flashError(`语音启动失败：${err?.message || err}`);
+          }
+        }
+      }
       async function startOnDeviceBrowserStreaming(mySeq) {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
@@ -819,10 +1178,14 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
 
         if (cfg.engine === "local") {
           void startLocalStreamingCapture(mySeq);
-        } else {
+        } else if (cfg.engine === "browser") {
           starting = true;
           emit();
           void startOnDeviceBrowserStreaming(mySeq);
+        } else {
+          starting = true;
+          emit();
+          void startAntigravityLiveStreaming(mySeq);
         }
       }
 
@@ -848,7 +1211,7 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
         }
         listening = false;
         // Immediately turn ALL light-gray preview words inside the dialog box into pure white (#f9fafb)!
-        committedVoiceSegments = (committedVoiceSegments + liveInterimSegment).trim();
+        committedVoiceSegments = smartJoinVoiceSegments(committedVoiceSegments, liveInterimSegment).trim();
         liveInterimSegment = "";
         pushLivePreviewToComposer(false, true);
         emit();
@@ -1311,8 +1674,9 @@ html[data-dsh-voice-active="true"] [data-composer-seat] [data-composer-input="tr
                     value: localCfg.engine,
                     onChange: (e) => updateField("engine", e.target.value, LS_ENGINE),
                     children: [
-                      jsx("option", { value: "auto", children: "自动本机流式引擎（Chrome 离线 SODA + Windows 流式兜底）" }, "auto"),
-                      jsx("option", { value: "browser", children: "仅浏览器本机流式识别" }, "browser"),
+                      jsx("option", { value: "auto", children: "自动（优先复用 Antigravity 原生中英混说引擎 + 本机流式兜底）" }, "auto"),
+                      jsx("option", { value: "antigravity", children: "仅 Antigravity 同源双语流式引擎（中英混说最强）" }, "antigravity"),
+                      jsx("option", { value: "browser", children: "仅浏览器本机离线流式识别 (SODA)" }, "browser"),
                       jsx("option", { value: "local", children: "仅 Windows 离线流式识别" }, "local"),
                     ],
                   }),

@@ -192,23 +192,24 @@ function normalizeDshTitle(raw) {
 }
 
 /**
- * Build a 100% CoT-stripped 2-frame `.jsonl.zstd` buffer matching
- * `@deepseek-ai/dsh-session-persistence-jsonl` (`SESSION_FORMAT_VERSION = 0`).
+ * Build a 100% CoT-stripped 2-frame `.v4.jsonl.zstd` buffer matching
+ * `@deepseek-ai/dsh-session-persistence-jsonl` (`SESSION_FORMAT_VERSION = 4`).
  */
 function buildDshSessionZstdBuffer({ sessionId, canonicalCwd, title, createdAtMs, memory }) {
   const safeCreated = Number.isSafeInteger(createdAtMs) && createdAtMs > 0 ? createdAtMs : Date.now();
   const header = {
     type: 'session',
-    version: 0,
+    version: 4,
     id: sessionId,
     createdAt: safeCreated,
     cwd: canonicalCwd,
+    isSeeded: false,
     delegationDepth: 0,
   };
 
+  const convShort = String(memory.conversationId || 'agy').slice(0, 8);
   let pairs = buildDeterministicTurnPairs(memory.conversationId, memory.turns, memory.artifacts);
   if (pairs.length === 0) {
-    const convShort = String(memory.conversationId || 'agy').slice(0, 8);
     pairs = [
       {
         stepKey: 'placeholder',
@@ -236,11 +237,40 @@ function buildDshSessionZstdBuffer({ sessionId, canonicalCwd, title, createdAtMs
       data: { turn: turnNum },
     });
 
-    const userSeq = seq++;
+    events.push({
+      type: 'step/start',
+      seq: seq++,
+      time: baseTime + 1,
+      data: { turn: turnNum, step: 1 },
+    });
+
+    // DSH format v2..v4 requires surface node 0 to be a protected `system/message` head inside the first step
+    if (turnNum === 1) {
+      events.push({
+        type: 'system/message',
+        seq: seq++,
+        time: baseTime + 2,
+        surfaceOp: 'append',
+        data: {
+          turn: 1,
+          step: 1,
+          message: {
+            id: `agy-sys-${convShort}`,
+            role: 'system',
+            content: [],
+            source: {
+              kind: 'system-prompt',
+              sections: [],
+            },
+          },
+        },
+      });
+    }
+
     events.push({
       type: 'user/message',
-      seq: userSeq,
-      time: baseTime + 1,
+      seq: seq++,
+      time: baseTime + 3,
       surfaceOp: 'append',
       data: {
         id: p.userMsgId,
@@ -253,12 +283,12 @@ function buildDshSessionZstdBuffer({ sessionId, canonicalCwd, title, createdAtMs
     events.push({
       type: 'assistant/message',
       seq: seq++,
-      time: baseTime + 2,
+      time: baseTime + 4,
       surfaceOp: 'append',
-      sourceEventSeqs: [userSeq],
       data: {
         turn: turnNum,
         step: 1,
+        stream: [],
         message: {
           id: p.assistantMsgId,
           role: 'assistant',
@@ -273,16 +303,23 @@ function buildDshSessionZstdBuffer({ sessionId, canonicalCwd, title, createdAtMs
     });
 
     events.push({
+      type: 'step/end',
+      seq: seq++,
+      time: baseTime + 5,
+      data: { turn: turnNum, step: 1 },
+    });
+
+    events.push({
       type: 'turn/end',
       seq: seq++,
-      time: baseTime + 3,
+      time: baseTime + 6,
       data: {
         turn: turnNum,
         reason: { kind: 'completed' },
       },
     });
 
-    clockMs = baseTime + 10;
+    clockMs = baseTime + 15;
     turnNum += 1;
   }
 
@@ -648,13 +685,16 @@ export async function syncAntigravityWorkspacesAndSessionsToDsh({
     const createdMs = Date.parse(item.updatedAt) || Date.now();
     const projectKey = computeDshProjectKey(targetCwd);
     const sessionSeg = encodeDshSegment(sessionId);
-    const zstdPath = path.join(DSH_SESSIONS_ROOT, projectKey, sessionSeg, 'session.jsonl.zstd');
+    const sessionDir = path.join(DSH_SESSIONS_ROOT, projectKey, sessionSeg);
+    const zstdPath = path.join(sessionDir, 'session.v4.jsonl.zstd');
+    const legacyV0ZstdPath = path.join(sessionDir, 'session.jsonl.zstd');
 
     const prevSync = manifest.syncedConversations[convId];
     const zstdExists = fs.existsSync(zstdPath);
     const lastPairId = settledPairs.length ? settledPairs[settledPairs.length - 1].userMsgId : '';
     const contentChanged =
       !prevSync ||
+      prevSync.formatVersion !== 4 ||
       prevSync.turnCount !== detail.turnCount ||
       prevSync.pairCount !== settledPairs.length ||
       prevSync.lastPairId !== lastPairId ||
@@ -664,12 +704,11 @@ export async function syncAntigravityWorkspacesAndSessionsToDsh({
     const heldInMemory =
       dshRunning && typeof isLiveSessionLoaded === 'function'
         ? Boolean(isLiveSessionLoaded(sessionId))
-        : dshRunning && Boolean(prevSync);
+        : dshRunning && Boolean(prevSync || zstdExists || fs.existsSync(legacyV0ZstdPath));
 
-    // Safe to write/refresh `.jsonl.zstd` whenever new, or when DSH is stopped,
-    // or when DSH is running and `isLiveSessionLoaded(sessionId)` confirms it is cold on disk!
+    // Safe to write/refresh `.v4.jsonl.zstd` ONLY when NOT held in live DSH memory!
     // (When `heldInMemory === true`, `appendMissingTurnsToLiveSession` streams delta turns via `liveSession.append`.)
-    if (!zstdExists || (!heldInMemory && contentChanged)) {
+    if (!heldInMemory && (!zstdExists || contentChanged)) {
       const zstdBuf = buildDshSessionZstdBuffer({
         sessionId,
         canonicalCwd: targetCwd,
@@ -678,6 +717,13 @@ export async function syncAntigravityWorkspacesAndSessionsToDsh({
         memory: detail,
       });
       writeBufferAtomic(zstdPath, zstdBuf);
+      try {
+        if (fs.existsSync(legacyV0ZstdPath)) {
+          const bakPath = path.join(sessionDir, 'session.v0.bak');
+          if (!fs.existsSync(bakPath)) fs.renameSync(legacyV0ZstdPath, bakPath);
+          else fs.unlinkSync(legacyV0ZstdPath);
+        }
+      } catch {}
       writtenZstdFiles += 1;
     }
 
@@ -772,6 +818,7 @@ export async function syncAntigravityWorkspacesAndSessionsToDsh({
   for (const sp of sessionPayloads) {
     manifest.syncedConversations[sp.convId] = {
       sessionId: sp.sessionId,
+      formatVersion: 4,
       title: sp.title,
       workspacePath: sp.workspacePath,
       turnCount: sp.turnCount,

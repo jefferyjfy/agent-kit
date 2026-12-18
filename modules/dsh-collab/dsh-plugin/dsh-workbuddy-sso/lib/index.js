@@ -227,19 +227,31 @@ function samePrincipal(accA, accB) {
 }
 
 async function ensureDshWorkBuddyTokenModeIfDefault(settings) {
+  let hasDedicatedWorkbuddyNs = false;
   try {
-    const cur = typeof settings.get === 'function' ? settings.get('llm-pi-ai') : null;
-    const providers = cur?.providers ?? {};
-    const existing = providers[PROVIDER_ID];
-    // Preserve custom user-configured API Key references; only initialize default `{}` when unset or default env
-    if (!existing) {
-      await settings.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', PROVIDER_ID], value: {} }]);
-    } else if (existing.apiKeyEnv === 'WORKBUDDY_API_KEY') {
-      const nextVal = { ...existing };
-      delete nextVal.apiKeyEnv;
-      await settings.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', PROVIDER_ID], value: nextVal }]);
-    }
-  } catch {}
+    hasDedicatedWorkbuddyNs =
+      typeof settings?.get === 'function' && settings.get('llm-workbuddy') !== undefined;
+  } catch {
+    hasDedicatedWorkbuddyNs = false;
+  }
+
+  const targetNamespaces = hasDedicatedWorkbuddyNs ? ['llm-workbuddy'] : ['llm-pi-ai'];
+  for (const nsName of targetNamespaces) {
+    try {
+      const cur = typeof settings?.get === 'function' ? settings.get(nsName) : null;
+      const providers = cur?.providers ?? {};
+      const existing = providers[PROVIDER_ID];
+      // Preserve custom user-configured API Key references; only initialize default `{}` when unset or default env
+      if (!existing) {
+        await settings.mutate(nsName, [{ op: 'set', path: ['providers', PROVIDER_ID], value: {} }]);
+      } else if (existing.apiKeyEnv === 'WORKBUDDY_API_KEY') {
+        const nextVal = { ...existing };
+        delete nextVal.apiKeyEnv;
+        await settings.mutate(nsName, [{ op: 'set', path: ['providers', PROVIDER_ID], value: nextVal }]);
+      }
+      break;
+    } catch {}
+  }
 }
 
 function writeCliSessionAtomic(session, allowClearLogoutMarker = false) {
